@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Library · personal-ai{% endblock %}
+{% block content %}
+<h1>Library</h1>
+{% if not_ready() %}<div class="flash err">Indexing is waiting: {{ not_ready() }}</div>{% endif %}
+
+<div class="cards">
+  {% for c in collections %}
+  <a class="card" href="/library/c/{{ c.id }}">
+    <strong>{{ c.name }}</strong>
+    <div class="muted small">{{ c.file_count }} file{{ '' if c.file_count == 1 else 's' }} · {{ c.chunk_count }} chunks</div>
+    {% if c.description %}<div class="small">{{ c.description }}</div>{% endif %}
+  </a>
+  {% else %}
+  <p class="muted">No collections yet. Create one below, then upload files into it.</p>
+  {% endfor %}
+</div>
+
+<h2>New collection</h2>
+<form class="grid panel" method="post" action="/library/collections">
+  <label for="name">Name</label>
+  <input id="name" name="name" required maxlength="80" placeholder="e.g. ML1, Notes, Linux">
+  <label for="description">Description</label>
+  <input id="description" name="description" maxlength="200" placeholder="optional">
+  <div class="full"><button>Create</button></div>
+</form>
+{% endblock %}

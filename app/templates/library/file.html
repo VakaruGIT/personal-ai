@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}{{ f.name }} · personal-ai{% endblock %}
+{% block content %}
+<p class="small"><a href="/library">Library</a> / <a href="/library/c/{{ col.id }}">{{ col.name }}</a> /</p>
+<h1>{{ f.name }}</h1>
+<p class="row">
+  <span id="status" {% if f.status in ('pending', 'indexing') %}hx-get="/library/f/{{ f.id }}" hx-select="#status" hx-swap="outerHTML" hx-trigger="every 1s"{% endif %}>{% include "library/_status.html" %}</span>
+  <span class="muted small">{{ f.filename }} · {{ f.kind }} · {{ f.size | size }} · uploaded {{ f.created_at[:16] }}</span>
+  <a href="/library/f/{{ f.id }}/raw" target="_blank" rel="noopener">open file</a>
+  {% if f.kind == 'md' %}<a href="/library/f/{{ f.id }}/edit">edit text</a>{% endif %}
+</p>
+{% if f.status == 'error' %}<p class="flash err">Indexing failed: {{ f.error }}</p>{% endif %}
+{% if f.status == 'no_text' %}<p class="flash err">No text layer found. This PDF looks scanned: OCR it first (e.g. Stirling PDF), then replace the file.</p>{% endif %}
+
+<h2>Metadata</h2>
+<form class="grid panel" method="post" action="/library/f/{{ f.id }}/meta">
+  <label for="name">Name</label>
+  <input id="name" name="name" value="{{ f.name }}" required maxlength="120">
+  <label for="collection_id">Collection</label>
+  <select id="collection_id" name="collection_id">
+    {% for c in collections %}<option value="{{ c.id }}" {{ 'selected' if c.id == f.collection_id }}>{{ c.name }}</option>{% endfor %}
+  </select>
+  <label for="tags">Tags</label>
+  <input id="tags" name="tags" value="{{ (f.tags | tags) | join(', ') }}" maxlength="300">
+  <label for="description">Description</label>
+  <input id="description" name="description" value="{{ f.description }}" maxlength="300">
+  <label for="source_date">Source date</label>
+  <input id="source_date" type="date" name="source_date" value="{{ f.source_date }}">
+  <div class="full"><button>Save</button> <span class="muted small">No re-embedding needed.</span></div>
+</form>
+
+<h2>Replace file</h2>
+<form class="row panel" method="post" action="/library/f/{{ f.id }}/replace" enctype="multipart/form-data">
+  <input type="file" name="file" accept=".md,.markdown,.pdf" required style="flex:1">
+  <button>Replace</button>
+  <span class="muted small">Keeps metadata, re-chunks the new content. Max {{ max_mb }} MB.</span>
+</form>
+
+<h2>Other</h2>
+<div class="row">
+  <form method="post" action="/library/f/{{ f.id }}/reindex"><button class="ghost">Reindex</button></form>
+  <form method="post" action="/library/f/{{ f.id }}/delete" onsubmit="return confirm('Delete this file and its chunks?')"><button class="danger">Delete file</button></form>
+</div>
+{% endblock %}

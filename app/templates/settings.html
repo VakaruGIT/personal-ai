@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Settings · personal-ai{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+{% if error %}<p class="flash err">{{ error }}</p>{% endif %}
+<form method="post" action="/settings" class="panel">
+  <label class="lbl" for="base_prompt">Base prompt <span class="muted small">(always first in the system prompt, before skills and library context)</span></label>
+  <textarea id="base_prompt" name="base_prompt" class="short" spellcheck="false">{{ cfg.base_prompt }}</textarea>
+
+  <h2>Defaults for new chats</h2>
+  <div class="grid-form">
+    <label for="default_model">Model</label>
+    {% if models %}
+    <select id="default_model" name="default_model">
+      {% if cfg.default_model not in models %}<option value="{{ cfg.default_model }}" selected>{{ cfg.default_model }} (not installed)</option>{% endif %}
+      {% for n in models %}<option value="{{ n }}" {{ 'selected' if n == cfg.default_model }}>{{ n }}</option>{% endfor %}
+    </select>
+    {% else %}
+    <input id="default_model" name="default_model" value="{{ cfg.default_model }}" required title="Laptop offline: type the model name">
+    {% endif %}
+    {% for k in params %}
+    <label for="{{ k }}">{{ k }}</label>
+    <input id="{{ k }}" name="{{ k }}" type="number" step="any" min="{{ params[k][1] }}" max="{{ params[k][2] }}" value="{{ cfg.defaults[k] }}">
+    {% endfor %}
+    <label for="think">thinking</label>
+    <label class="check"><input id="think" type="checkbox" name="think" value="1" {{ 'checked' if cfg.defaults.think }}> on</label>
+  </div>
+  <p><button>Save</button></p>
+</form>
+{% endblock %}

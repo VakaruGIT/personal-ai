@@ -1,0 +1,7 @@
+<ul id="chat-list">
+  {% for c in chats %}
+  <li {% if c.id == current %}class="current"{% endif %}><a href="/chat/{{ c.id }}">{{ c.title }}{% if c.snippet %}<span class="snippet">{{ c.snippet }}</span>{% endif %}</a></li>
+  {% else %}
+  <li class="muted small">no matches</li>
+  {% endfor %}
+</ul>

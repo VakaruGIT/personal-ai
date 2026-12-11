@@ -1,0 +1,11 @@
+<tr id="file-{{ f.id }}"
+    {% if f.status in ('pending', 'indexing') %}hx-get="/library/f/{{ f.id }}/row" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}>
+  <td>
+    <a href="/library/f/{{ f.id }}">{{ f.name }}</a>
+    {% if f.description %}<div class="muted small">{{ f.description }}</div>{% endif %}
+  </td>
+  <td>{% for t in f.tags | tags %}<span class="tag">{{ t }}</span>{% endfor %}</td>
+  <td class="small">{{ f.kind }} · {{ f.size | size }}</td>
+  <td>{% include "library/_status.html" %}</td>
+  <td class="small muted">{{ f.source_date or f.created_at[:10] }}</td>
+</tr>

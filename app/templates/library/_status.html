@@ -1,0 +1,9 @@
+{% set p = progress(f.id) %}
+{% if f.status == 'ready' %}<span class="badge ready" {% if p.took is defined %}title="indexed in {{ p.took }}s"{% endif %}>{{ f.chunk_count }} chunks{% if p.took is defined %} · {{ p.took }}s{% endif %}</span>
+{% elif f.status == 'pending' %}<span class="badge pending">queued</span>
+{% elif f.status == 'indexing' %}
+  {% if p.total %}<span class="badge indexing">embedding {{ p.done }}/{{ p.total }} · {{ p.elapsed }}s{% if p.left is not none %} · ~{{ p.left }}s left{% endif %}</span>
+  <progress class="embed" value="{{ p.done }}" max="{{ p.total }}"></progress>
+  {% else %}<span class="badge indexing">reading file…{% if p.elapsed is defined %} {{ p.elapsed }}s{% endif %}</span>{% endif %}
+{% elif f.status == 'no_text' %}<span class="badge no_text" title="No text layer found. Scanned PDFs need OCR first (e.g. Stirling PDF).">no text</span>
+{% else %}<span class="badge error" title="{{ f.error }}">error</span>{% endif %}

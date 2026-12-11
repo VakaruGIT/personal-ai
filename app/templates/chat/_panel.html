@@ -1,0 +1,63 @@
+<aside class="chat-panel" id="panel">
+  {% if error %}<p class="flash err">{{ error }}</p>{% endif %}
+  <form hx-post="/chat/{{ chat.id }}/settings" hx-trigger="change" hx-target="#panel" hx-swap="outerHTML" novalidate>
+    <label class="lbl" for="model">Model</label>
+    <select id="model" name="model" hx-get="/chat/{{ chat.id }}/models" hx-trigger="load" hx-target="this" hx-swap="innerHTML">
+      <option selected>{{ chat.model }}</option>
+    </select>
+
+    <div class="lbl">Skills</div>
+    <div>
+      {% for slug in chat.skills %}
+      <span class="tag chip">/{{ slug }}
+        <button type="button" class="x" title="turn off" hx-post="/chat/{{ chat.id }}/skills/remove" hx-vals='{"slug": "{{ slug }}"}' hx-target="#panel" hx-swap="outerHTML">×</button>
+      </span>
+      {% else %}
+      <span class="muted small">none. Type /name in the message box.</span>
+      {% endfor %}
+      {% if chat.skills | length > 1 %}
+      <button type="button" class="ghost tiny" hx-post="/chat/{{ chat.id }}/skills/remove" hx-vals='{"slug": "*"}' hx-target="#panel" hx-swap="outerHTML">clear all</button>
+      {% endif %}
+    </div>
+
+    <label class="check"><input type="checkbox" name="rag" value="1" {{ 'checked' if chat.settings.rag }}> Use library (RAG)</label>
+
+    <fieldset class="{{ 'dim' if not chat.settings.rag }}">
+      <div class="lbl">Collections <span class="muted small">(none = all)</span></div>
+      {% for c in collections %}
+      <label class="check small"><input type="checkbox" name="collections" value="{{ c.id }}" {{ 'checked' if c.id in chat.settings.collections }}> {{ c.name }}</label>
+      {% else %}
+      <span class="muted small">no collections yet</span>
+      {% endfor %}
+      <label class="lbl" for="tags">Tags <span class="muted small">(any of)</span></label>
+      <input id="tags" name="tags" value="{{ chat.settings.tags | join(', ') }}" placeholder="e.g. exam, lecture">
+      <div class="two">
+        <div><label class="lbl" for="top_k">Top-k</label>
+          <input id="top_k" name="top_k" type="number" min="1" max="20" step="any" value="{{ chat.settings.top_k }}"></div>
+        <div><label class="lbl" for="cutoff">Cutoff</label>
+          <input id="cutoff" name="cutoff" type="number" min="0" max="1" step="any" value="{{ chat.settings.cutoff }}"></div>
+      </div>
+    </fieldset>
+
+    <div class="two">
+      <div><label class="lbl" for="temperature">Temperature</label>
+        <input id="temperature" name="temperature" type="number" min="0" max="2" step="any" value="{{ chat.settings.temperature }}"></div>
+      <div><label class="lbl" for="top_p">Top-p</label>
+        <input id="top_p" name="top_p" type="number" min="0" max="1" step="any" value="{{ chat.settings.top_p }}"></div>
+    </div>
+    <label class="lbl" for="num_ctx">Context (num_ctx)</label>
+    <input id="num_ctx" name="num_ctx" type="number" min="512" max="32768" step="any" value="{{ chat.settings.num_ctx }}">
+    <label class="check"><input type="checkbox" name="think" value="1" {{ 'checked' if chat.settings.think }}> Thinking mode (slower)</label>
+  </form>
+
+  <details class="small">
+    <summary>Chat</summary>
+    <form method="post" action="/chat/{{ chat.id }}/rename" class="row">
+      <input name="title" value="{{ chat.title }}" maxlength="100"><button class="ghost">Rename</button>
+    </form>
+    <p><a href="/chat/{{ chat.id }}/export" download>Export as Markdown</a></p>
+    <form method="post" action="/chat/{{ chat.id }}/delete" onsubmit="return confirm('Delete this chat?')">
+      <button class="danger">Delete chat</button>
+    </form>
+  </details>
+</aside>

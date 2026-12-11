@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}{{ chat.title }} · personal-ai{% endblock %}
+{% block main_class %}wide{% endblock %}
+{% block head %}
+<script src="/static/marked.umd.js?v={{ static_v }}" defer></script>
+<script src="/static/purify.min.js?v={{ static_v }}" defer></script>
+<script src="/static/chat.js?v={{ static_v }}" defer></script>
+{% endblock %}
+{% block content %}
+<div class="chat-layout">
+  <aside class="chat-list">
+    <form method="post" action="/chat/new"><button class="full-width">+ New chat</button></form>
+    <input type="search" name="q" class="chat-search" placeholder="Search chats…" aria-label="Search chats"
+           hx-get="/chat/search?current={{ chat.id }}" hx-trigger="input changed delay:250ms, search"
+           hx-target="#chat-list" hx-swap="outerHTML">
+    {% with current = chat.id %}{% include "chat/_list.html" %}{% endwith %}
+  </aside>
+
+  <section class="chat-main" id="chat" data-chat-id="{{ chat.id }}" data-skills='{{ skill_list | tojson }}'>
+    <div id="offline"></div>
+    <div class="messages" id="messages">
+      {% for m in messages %}
+        {% if m.role == 'user' %}
+        <div class="msg user">{{ m.content }}</div>
+        {% elif m.role == 'assistant' %}
+        <div class="msg assistant">
+          {% if m.thinking %}<details class="thinking"><summary>thinking</summary><div class="pre">{{ m.thinking }}</div></details>{% endif %}
+          <div class="md">{{ m.content }}</div>
+          {% if m.sources %}
+          <ol class="sources">
+            {% for s in m.sources %}
+            <li value="{{ s.n }}"><a href="/library/f/{{ s.file_id }}/raw{% if s.page %}#page={{ s.page }}{% endif %}" target="_blank" rel="noopener" title="{{ s.snippet }}">{{ s.file_name }}{% if s.heading %} › {{ s.heading }}{% endif %}{% if s.page %} · p.{{ s.page }}{% endif %}</a> <span class="muted">{{ s.score }}</span></li>
+            {% endfor %}
+          </ol>
+          {% endif %}
+        </div>
+        {% else %}
+        <div class="msg note">{{ m.content }}</div>
+        {% endif %}
+      {% else %}
+        <p class="muted empty">Ask anything. Type <code>/</code> for skills, <code>/off</code> to clear them.</p>
+      {% endfor %}
+    </div>
+
+    <form id="composer" class="composer" autocomplete="off" novalidate>
+      <div id="suggest" class="suggest" hidden></div>
+      <div id="editing" class="editing small" hidden>Editing the last question · <button type="button" class="ghost tiny" id="cancel-edit">cancel</button></div>
+      <textarea id="input" name="text" rows="2" placeholder="Message… (Enter to send, Shift+Enter for a new line, / for skills)" required></textarea>
+      <button id="send">Send</button>
+    </form>
+  </section>
+
+  {% include "chat/_panel.html" %}
+</div>
+{% endblock %}

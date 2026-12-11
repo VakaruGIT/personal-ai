@@ -1,0 +1,8 @@
+{% if names is none %}
+<option selected>{{ current }}</option>
+<div id="offline" hx-swap-oob="true" class="flash err">Model offline: Ollama isn't reachable (or the machine running it is asleep). The library still works.</div>
+{% else %}
+{% if current not in names %}<option selected value="{{ current }}">{{ current }} (not installed)</option>{% endif %}
+{% for n in names %}<option value="{{ n }}" {{ 'selected' if n == current }}>{{ n }}</option>{% endfor %}
+<div id="offline" hx-swap-oob="true"></div>
+{% endif %}

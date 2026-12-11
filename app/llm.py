@@ -1,0 +1,59 @@
+"""Chat model client: any Ollama server (same machine, or another one over LAN/Tailscale)."""
+
+import json
+from collections.abc import Iterator
+
+import httpx
+
+
+class LLMError(Exception):
+    pass
+
+
+class OllamaChat:
+    def __init__(self, url: str):
+        self.url = url.rstrip("/")
+
+    def models(self) -> list[str] | None:
+        """Installed model names, or None if Ollama is unreachable."""
+        try:
+            r = httpx.get(f"{self.url}/api/tags", timeout=3)
+            r.raise_for_status()
+            return sorted(m["name"] for m in r.json().get("models", []))
+        except (httpx.HTTPError, ValueError, KeyError):
+            return None
+
+    def stream(self, model: str, messages: list[dict], options: dict,
+               think: bool) -> Iterator[dict]:
+        """Yield {"content": str} / {"thinking": str} pieces, then {"done": True, ...stats}."""
+        body = {"model": model, "messages": messages, "stream": True,
+                "think": think, "options": options}
+        try:
+            with httpx.stream("POST", f"{self.url}/api/chat", json=body,
+                              timeout=httpx.Timeout(10, read=300)) as r:
+                if r.status_code != 200:
+                    r.read()
+                    try:
+                        detail = r.json().get("error", r.text)
+                    except ValueError:
+                        detail = r.text
+                    raise LLMError(f"ollama {r.status_code}: {detail}")
+                for line in r.iter_lines():
+                    if not line:
+                        continue
+                    data = json.loads(line)
+                    if "error" in data:
+                        raise LLMError(data["error"])
+                    msg = data.get("message") or {}
+                    if msg.get("thinking"):
+                        yield {"thinking": msg["thinking"]}
+                    if msg.get("content"):
+                        yield {"content": msg["content"]}
+                    if data.get("done"):
+                        yield {"done": True, "eval_count": data.get("eval_count", 0),
+                               "eval_duration": data.get("eval_duration", 0)}
+                        return
+        except httpx.ConnectError as e:
+            raise LLMError(f"model offline: cannot reach Ollama at {self.url}") from e
+        except httpx.HTTPError as e:
+            raise LLMError(f"ollama request failed: {type(e).__name__}: {e}") from e

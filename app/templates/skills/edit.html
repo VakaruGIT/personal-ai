@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}{{ '/' ~ slug if slug else 'New skill' }} · personal-ai{% endblock %}
+{% block content %}
+<p class="small"><a href="/skills">Skills</a> /</p>
+<h1>{{ '/' ~ slug if skill_id else 'New skill' }}</h1>
+{% if error %}<p class="flash err">{{ error }}</p>{% endif %}
+
+<form method="post" action="{{ '/skills/' ~ skill_id if skill_id else '/skills/new' }}">
+  <div class="grid">
+    <label for="slug">Command</label>
+    <input id="slug" name="slug" value="{{ slug }}" required maxlength="41" pattern="/?[a-z0-9][a-z0-9\-]*" placeholder="exam-prep  (typed as /exam-prep in chat)">
+  </div>
+  <p class="muted small">
+    Frontmatter (all optional): <code>description</code>, <code>collections</code> (names), <code>tags</code>,
+    <code>params</code> (<code>temperature</code>, <code>top_p</code>, <code>num_ctx</code>, <code>top_k</code>, <code>cutoff</code>).
+    Text below the frontmatter is the instruction.
+  </p>
+  <textarea name="content" spellcheck="false">{{ content }}</textarea>
+  <p class="row"><button>Save</button><a href="/skills">cancel</a></p>
+</form>
+
+{% if skill_id %}
+<form method="post" action="/skills/{{ skill_id }}/delete" onsubmit="return confirm('Delete this skill?')">
+  <button class="danger">Delete skill</button>
+</form>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}personal-ai{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css?v={{ static_v }}">
+  <script src="/static/htmx.min.js?v={{ static_v }}" defer></script>
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <nav>
+    <a class="brand" href="/chat">personal-ai</a>
+    <a href="/chat" {% if request.url.path.startswith('/chat') %}class="active"{% endif %}>Chat</a>
+    <a href="/library" {% if request.url.path.startswith('/library') %}class="active"{% endif %}>Library</a>
+    <a href="/skills" {% if request.url.path.startswith('/skills') %}class="active"{% endif %}>Skills</a>
+    <a href="/settings" {% if request.url.path.startswith('/settings') %}class="active"{% endif %}>Settings</a>
+  </nav>
+  <main class="{% block main_class %}{% endblock %}">
+    {% if request.query_params.get('ok') %}<p class="flash ok">{{ request.query_params.get('ok') }}</p>{% endif %}
+    {% if request.query_params.get('err') %}<p class="flash err">{{ request.query_params.get('err') }}</p>{% endif %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

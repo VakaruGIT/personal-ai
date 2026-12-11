@@ -1,0 +1,15 @@
+# Tuning values. Edit, then restart the app container (`docker compose restart app`).
+# Chunking changes only affect files indexed afterwards: use "Reindex all files" on a collection.
+# Embedding model/dim (EMBED_MODEL/EMBED_DIM in .env) changes are detected at startup and every file is reindexed automatically
+# (a dim change recreates the Qdrant collection).
+
+chunking:
+  max_tokens: 500        # target chunk size
+  overlap_tokens: 50     # carried over between consecutive chunks of the same section/page
+  chars_per_token: 4     # rough estimate used to turn tokens into characters
+
+embedding:               # the model itself is chosen in .env (EMBED_MODEL, EMBED_DIM)
+  batch_size: 16
+
+upload:
+  max_mb: 50

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Edit {{ f.name }} · personal-ai{% endblock %}
+{% block content %}
+<p class="small"><a href="/library/f/{{ f.id }}">{{ f.name }}</a> /</p>
+<h1>Edit {{ f.name }}</h1>
+{% if error %}<p class="flash err">{{ error }}</p>{% endif %}
+<form method="post" action="/library/f/{{ f.id }}/edit">
+  <textarea name="text" spellcheck="false">{{ text }}</textarea>
+  <p class="row"><button>Save and reindex</button><a href="/library/f/{{ f.id }}">cancel</a></p>
+</form>
+{% endblock %}

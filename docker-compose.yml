@@ -1,0 +1,59 @@
+# personal-ai: app + Qdrant + Ollama. Settings come from .env (copy .env.example).
+# No models are downloaded automatically: pull your own (see README) and name them in .env.
+# Setup A (one machine): the ollama service here serves embeddings and chat.
+# Setup B (app on a Pi, LLM elsewhere): also set CHAT_OLLAMA_URL and BIND_IP.
+name: personal-ai
+
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "10m", max-file: "3"}
+
+services:
+  app:
+    build: .
+    image: personal-ai:latest
+    container_name: personal-ai
+    restart: unless-stopped
+    init: true
+    environment:
+      DATA_DIR: /data
+      QDRANT_URL: http://qdrant:6333
+      EMBED_URL: http://ollama:11434
+      CHAT_OLLAMA_URL: ${CHAT_OLLAMA_URL:-http://ollama:11434}
+      CHAT_MODEL: ${CHAT_MODEL:-}
+      EMBED_MODEL: ${EMBED_MODEL:-}
+      EMBED_DIM: ${EMBED_DIM:-}
+    ports:
+      # No login: never bind this to a public interface. 127.0.0.1 = this machine only.
+      - "${BIND_IP:-127.0.0.1}:${PORT:-8085}:8000"
+    volumes:
+      - ./data/app:/data
+      - ./config.yaml:/app/config.yaml:ro
+    depends_on: [qdrant, ollama]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging: *logging
+
+  qdrant:
+    image: qdrant/qdrant:v1.20.3
+    container_name: personal-ai-qdrant
+    restart: unless-stopped
+    environment:
+      QDRANT__TELEMETRY_DISABLED: "true"
+    volumes:
+      - ./data/qdrant:/qdrant/storage
+    logging: *logging
+
+  ollama:
+    image: ollama/ollama:0.40.21
+    container_name: personal-ai-ollama
+    restart: unless-stopped
+    environment:
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-30m}
+    volumes:
+      - ./data/ollama:/root/.ollama
+    logging: *logging
