@@ -211,6 +211,18 @@ You are a strict tutor...
 - **Collections** are a label on each passage, so moving a file between collections needs no re-embedding.
 - **Indexing** runs one file at a time in the background, so a Raspberry Pi stays responsive.
 
+## Roadmap
+
+Planned, in no fixed order. Ideas and pull requests are welcome in the issues.
+
+- [OCR for scanned PDFs](https://github.com/VakaruGIT/personal-ai/issues/1)
+- [Web search](https://github.com/VakaruGIT/personal-ai/issues/2)
+- [Image input](https://github.com/VakaruGIT/personal-ai/issues/3)
+- [Plugins](https://github.com/VakaruGIT/personal-ai/issues/4)
+- [Mobile app, as a PWA first](https://github.com/VakaruGIT/personal-ai/issues/5)
+- [Optional login](https://github.com/VakaruGIT/personal-ai/issues/6)
+- [Run the container as a non-root user](https://github.com/VakaruGIT/personal-ai/issues/7)
+
 ## Development
 
 ```bash
