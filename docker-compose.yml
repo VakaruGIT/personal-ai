@@ -1,7 +1,7 @@
 # personal-ai: app + Qdrant + Ollama. Settings come from .env (copy .env.example).
 # No models are downloaded automatically: pull your own (see README) and name them in .env.
-# Setup A (one machine): the ollama service here serves embeddings and chat.
-# Setup B (app on a Pi, LLM elsewhere): also set CHAT_OLLAMA_URL and BIND_IP.
+# Setup 1 and 2 (one machine): the ollama service here serves embeddings and chat.
+# Setup 3 (hybrid, app on a home server, LLM on another machine): also set CHAT_OLLAMA_URL and BIND_IP.
 name: personal-ai
 
 x-logging: &logging
@@ -23,6 +23,8 @@ services:
       CHAT_MODEL: ${CHAT_MODEL:-}
       EMBED_MODEL: ${EMBED_MODEL:-}
       EMBED_DIM: ${EMBED_DIM:-}
+      BIND_IP: ${BIND_IP:-127.0.0.1}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
     ports:
       # No login: never bind this to a public interface. 127.0.0.1 = this machine only.
       - "${BIND_IP:-127.0.0.1}:${PORT:-8085}:8000"

@@ -111,8 +111,10 @@ class Library:
     def prepare(self) -> None:
         """Make sure the vector store and model match config; requeue work; open the gate."""
         if not self.s.embed_model or self.s.embed_dim <= 0:
-            raise LibraryError("no embedding model configured: set EMBED_MODEL and EMBED_DIM "
-                               "in .env, then restart (docker compose up -d)")
+            missing = " and ".join(k for k, v in (("EMBED_MODEL", self.s.embed_model),
+                                                   ("EMBED_DIM", self.s.embed_dim > 0)) if not v)
+            raise LibraryError(f"embedding model not configured: set {missing} in .env, "
+                               "then restart (docker compose up -d)")
         self.embedder.ensure_model()
         real_dim = len(self.embedder.embed_query("dimension check"))
         if real_dim != self.s.embed_dim:
@@ -256,10 +258,14 @@ class Library:
         if meta.source_date and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", meta.source_date):
             raise LibraryError("source date must be YYYY-MM-DD")
 
-    @staticmethod
-    def _vector_call(fn, *args):
+    def _vector_call(self, fn, file_id: int, *args):
+        """Run a per-file Qdrant call; any failure leaves everything unchanged."""
+        if self.vectors.dim <= 0:
+            row = self.db.one("SELECT chunk_count FROM files WHERE id=?", file_id)
+            if not row or not row["chunk_count"]:
+                return None  # embedding not configured and nothing indexed: no vectors to touch
         try:
-            return fn(*args)
+            return fn(file_id, *args)
         except Exception as e:
             log.exception("vector store call failed")
             raise LibraryError(f"vector store unavailable, nothing was changed ({type(e).__name__})") from e

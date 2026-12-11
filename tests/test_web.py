@@ -87,7 +87,7 @@ def test_chat_pages_and_stream(client, llm):
     r = client.post(f"/chat/{cid}/settings", data={"model": "small:4b", "rag": "1", "temperature": "0.3"})
     assert r.status_code == 200 and 'id="panel"' in r.text
     r = client.post(f"/chat/{cid}/send", data={"text": "hello"})
-    lines = [json.loads(l) for l in r.text.splitlines()]
+    lines = [json.loads(line) for line in r.text.splitlines()]
     assert lines[0]["type"] == "started" and lines[1] == {"type": "user", "text": "hello"}
     assert lines[-1]["type"] == "done"
     assert llm.calls[-1]["model"] == "small:4b"
@@ -115,7 +115,7 @@ def test_settings_model_dropdown(client, llm):
 
 def _events(r):
     """Stream events without the leading "started" (reply id) event."""
-    ev = [json.loads(l) for l in r.text.splitlines()]
+    ev = [json.loads(line) for line in r.text.splitlines()]
     assert ev[0]["type"] == "started"
     return ev[1:]
 
@@ -153,3 +153,28 @@ def test_chat_regenerate_edit_search_export(client, library, llm):
     assert r.headers["content-type"].startswith("text/markdown")
     assert 'filename="about-beavers.md"' in r.headers["content-disposition"]
     assert "## You\n\nabout beavers" in r.text
+
+
+def test_unknown_host_refused_and_security_headers(client):
+    r = client.get("/library", headers={"host": "attacker.example:8085"})
+    assert r.status_code == 400 and "ALLOWED_HOSTS" in r.text
+    r = client.get("/library")
+    csp = r.headers["content-security-policy"]
+    assert "script-src 'self'" in csp and "img-src 'self' data:" in csp
+    assert "frame-ancestors 'none'" in csp
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["referrer-policy"] == "same-origin"  # keeps Origin on same-origin POSTs
+    assert "onsubmit=" not in client.get("/library").text
+
+
+def test_allowed_hosts_from_env(monkeypatch):
+    from app.config import load_settings
+    monkeypatch.setenv("BIND_IP", "192.168.1.20")
+    monkeypatch.setenv("ALLOWED_HOSTS", "myserver, MyServer.example.ts.net")
+    hosts = load_settings().allowed_hosts
+    assert {"192.168.1.20", "myserver", "myserver.example.ts.net", "localhost", "127.0.0.1"} <= hosts
+    monkeypatch.setenv("BIND_IP", "0.0.0.0")
+    monkeypatch.delenv("ALLOWED_HOSTS")
+    assert load_settings().allowed_hosts == frozenset({"localhost", "127.0.0.1", "::1"})
+    monkeypatch.setenv("ALLOWED_HOSTS", "*")
+    assert load_settings().allowed_hosts == frozenset()  # explicit opt-out only

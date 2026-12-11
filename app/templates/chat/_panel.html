@@ -56,7 +56,7 @@
       <input name="title" value="{{ chat.title }}" maxlength="100"><button class="ghost">Rename</button>
     </form>
     <p><a href="/chat/{{ chat.id }}/export" download>Export as Markdown</a></p>
-    <form method="post" action="/chat/{{ chat.id }}/delete" onsubmit="return confirm('Delete this chat?')">
+    <form method="post" action="/chat/{{ chat.id }}/delete" data-confirm="Delete this chat?">
       <button class="danger">Delete chat</button>
     </form>
   </details>

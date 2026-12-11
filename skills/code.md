@@ -1,6 +1,5 @@
 ---
-description: Code-first answers with the coder model, minimal prose
-model: qwen2.5-coder:7b
+description: Code-first answers, minimal prose
 params:
   temperature: 0.2
   top_p: 0.9

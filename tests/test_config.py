@@ -52,3 +52,14 @@ def test_unconfigured_embedding_blocks_prepare(library):
 def test_prefixes_for_namespaced_nomic():
     from app.embed import OllamaEmbedder
     assert OllamaEmbedder("http://x", "hf.co/nomic-ai/nomic-embed-text-v1.5-GGUF").doc_prefix
+
+
+def test_chat_model_as_embedder_gives_clear_error(monkeypatch):
+    import httpx
+
+    from app.embed import EmbedError, OllamaEmbedder
+
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: httpx.Response(
+        501, request=httpx.Request("POST", "http://x/api/embed")))
+    with pytest.raises(EmbedError, match="can't create embeddings"):
+        OllamaEmbedder("http://x", "qwen2.5-coder:7b").embed_query("hi")

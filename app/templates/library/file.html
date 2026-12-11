@@ -39,6 +39,6 @@
 <h2>Other</h2>
 <div class="row">
   <form method="post" action="/library/f/{{ f.id }}/reindex"><button class="ghost">Reindex</button></form>
-  <form method="post" action="/library/f/{{ f.id }}/delete" onsubmit="return confirm('Delete this file and its chunks?')"><button class="danger">Delete file</button></form>
+  <form method="post" action="/library/f/{{ f.id }}/delete" data-confirm="Delete this file and its chunks?"><button class="danger">Delete file</button></form>
 </div>
 {% endblock %}

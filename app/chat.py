@@ -30,7 +30,7 @@ DEFAULT_SETTINGS = {
 PARAMS = {
     "temperature": (float, 0.0, 2.0),
     "top_p": (float, 0.0, 1.0),
-    "num_ctx": (int, 512, 32768),
+    "num_ctx": (int, 2048, 32768),
     "top_k": (int, 1, 20),
     "cutoff": (float, 0.0, 1.0),
 }
@@ -80,7 +80,8 @@ class Chats:
     # ---------- global config ----------
 
     def config(self) -> dict:
-        defaults = {**DEFAULT_SETTINGS, **json.loads(self.db.get_meta("default_settings") or "{}")}
+        saved = json.loads(self.db.get_meta("default_settings") or "{}")
+        defaults = {**DEFAULT_SETTINGS, **saved, **clamp_params(saved)}  # old values may be out of range
         return {
             "base_prompt": self.db.get_meta("base_prompt") or DEFAULT_BASE_PROMPT,
             "default_model": self.db.get_meta("default_model") or self.default_model,
@@ -107,7 +108,8 @@ class Chats:
         if row is None:
             raise ChatError("chat not found")
         chat = dict(row)
-        chat["settings"] = {**DEFAULT_SETTINGS, **json.loads(row["settings"])}
+        saved = json.loads(row["settings"])
+        chat["settings"] = {**DEFAULT_SETTINGS, **saved, **clamp_params(saved)}
         chat["skills"] = json.loads(row["skills"])
         return chat
 

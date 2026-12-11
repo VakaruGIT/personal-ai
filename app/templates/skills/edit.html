@@ -20,7 +20,7 @@
 </form>
 
 {% if skill_id %}
-<form method="post" action="/skills/{{ skill_id }}/delete" onsubmit="return confirm('Delete this skill?')">
+<form method="post" action="/skills/{{ skill_id }}/delete" data-confirm="Delete this skill?">
   <button class="danger">Delete skill</button>
 </form>
 {% endif %}

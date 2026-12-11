@@ -16,6 +16,7 @@ class Settings:
     embed_url: str
     chat_url: str
     chat_model: str
+    allowed_hosts: frozenset[str]
     embed_model: str
     embed_dim: int
     embed_batch: int
@@ -30,6 +31,18 @@ class Settings:
     @property
     def files_dir(self) -> Path:
         return self.data_dir / "files"
+
+
+def _allowed_hosts() -> frozenset[str]:
+    """Host names the UI answers to: this machine, BIND_IP and ALLOWED_HOSTS.
+
+    An empty set means any host, only with an explicit ALLOWED_HOSTS=*.
+    """
+    bind = os.environ.get("BIND_IP", "").strip().lower()
+    extra = {h.strip().lower() for h in os.environ.get("ALLOWED_HOSTS", "").split(",") if h.strip()}
+    if "*" in extra:
+        return frozenset()
+    return frozenset({"localhost", "127.0.0.1", "::1", bind, *extra} - {"", "0.0.0.0", "::"})
 
 
 def load_settings() -> Settings:
@@ -49,7 +62,8 @@ def load_settings() -> Settings:
         embed_url=os.environ.get("EMBED_URL", "http://localhost:11434"),
         chat_url=os.environ.get("CHAT_OLLAMA_URL", "http://localhost:11434"),
         chat_model=os.environ.get("CHAT_MODEL", "").strip(),
-        # No default model: each user picks one (.env). Missing values are reported at startup.
+        allowed_hosts=_allowed_hosts(),
+        # No default model: each user picks one (.env). Missing values are shown on the library page.
         embed_model=os.environ.get("EMBED_MODEL", "").strip(),
         embed_dim=int(os.environ.get("EMBED_DIM", "").strip() or 0),
         embed_batch=int(embedding.get("batch_size", 16)),

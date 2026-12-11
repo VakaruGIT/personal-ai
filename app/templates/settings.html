@@ -16,7 +16,7 @@
       {% for n in models %}<option value="{{ n }}" {{ 'selected' if n == cfg.default_model }}>{{ n }}</option>{% endfor %}
     </select>
     {% else %}
-    <input id="default_model" name="default_model" value="{{ cfg.default_model }}" required title="Laptop offline: type the model name">
+    <input id="default_model" name="default_model" value="{{ cfg.default_model }}" required title="Ollama offline: type the model name">
     {% endif %}
     {% for k in params %}
     <label for="{{ k }}">{{ k }}</label>

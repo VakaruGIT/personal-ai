@@ -41,7 +41,10 @@ class OllamaChat:
                 for line in r.iter_lines():
                     if not line:
                         continue
-                    data = json.loads(line)
+                    try:
+                        data = json.loads(line)
+                    except ValueError as e:
+                        raise LLMError(f"bad response from Ollama: {line[:100]!r}") from e
                     if "error" in data:
                         raise LLMError(data["error"])
                     msg = data.get("message") or {}

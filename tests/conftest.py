@@ -43,6 +43,7 @@ class FakeEmbedder:
 @pytest.fixture
 def settings(tmp_path):
     return replace(load_settings(), data_dir=tmp_path, embed_model="test-embed", embed_dim=DIM,
+                   allowed_hosts=frozenset({"testserver", "localhost"}),
                    max_chunk_chars=200, overlap_chars=20, max_upload_bytes=1024 * 1024)
 
 

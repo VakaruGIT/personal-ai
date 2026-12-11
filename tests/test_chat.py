@@ -155,7 +155,7 @@ def test_skill_params_clamped_and_restored_on_off(chats, library):
     before = chats.get(cid)["settings"]
     chats.apply_commands(cid, "/wild")
     s = chats.get(cid)["settings"]
-    assert s["num_ctx"] == 512 and s["collections"] == [col] and s["tags"] == ["exam"]
+    assert s["num_ctx"] == 2048 and s["collections"] == [col] and s["tags"] == ["exam"]
     # a manual change to an untouched key survives /off
     chats.update_settings(cid, "", True, True, [col], ["exam"], {"top_p": "0.5"})
     chats.apply_commands(cid, "/off")
@@ -389,3 +389,25 @@ def test_fallback_skips_embedding_models(library, llm):
     chats = Chats(library.db, library, Skills(library.db), llm, library.embedder,
                   embed_model="bge-m3")
     assert chats.get(chats.create())["model"] == "llama3.2:3b"
+
+
+def test_malformed_ollama_line_is_llm_error(monkeypatch):
+    import httpx
+
+    from app.llm import LLMError, OllamaChat
+
+    def handler(request):
+        return httpx.Response(200, content=b'{"message": {"content": "hi"}}\nnot json\n')
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(httpx, "stream", lambda method, url, **k: client.stream(method, url, json=k["json"]))
+    with pytest.raises(LLMError, match="bad response"):
+        list(OllamaChat("http://x").stream("m", [], {}, think=False))
+
+
+def test_old_out_of_range_settings_are_clamped_on_load(chats, library):
+    import json
+    library.db.set_meta("default_settings", json.dumps({"num_ctx": 1024, "temperature": 0.3}))
+    assert chats.config()["defaults"]["num_ctx"] == 2048
+    cid = chats.create()
+    library.db.run("UPDATE chats SET settings=? WHERE id=?", json.dumps({"num_ctx": 512}), cid)
+    assert chats.get(cid)["settings"]["num_ctx"] == 2048

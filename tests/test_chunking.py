@@ -16,7 +16,7 @@ def test_split_respects_max_and_overlaps():
     assert len(chunks) > 1
     assert all(len(c) <= 100 for c in chunks)
     # consecutive chunks share text at the boundary
-    for a, b in zip(chunks, chunks[1:]):
+    for a, b in zip(chunks, chunks[1:], strict=False):
         assert a.split()[-1] in b.split()[:5]
     # nothing lost
     joined = " ".join(chunks).split()

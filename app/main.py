@@ -26,6 +26,14 @@ from .vectors import VectorStore
 log = logging.getLogger(__name__)
 APP_DIR = ROOT / "app"
 SKILL_MAX_BYTES = 1024 * 1024
+# Same-origin only. img-src blocks remote images in model output (no data leaks via URLs).
+SECURITY_HEADERS = {
+    "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                               "img-src 'self' data:; connect-src 'self'; object-src 'none'; "
+                               "frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "same-origin",  # no-referrer would make old Safari send Origin: null
+}
 
 
 def _redirect(url: str, ok: str = "", err: str = "") -> RedirectResponse:
@@ -89,6 +97,18 @@ def create_app(settings: Settings | None = None, library: Library | None = None,
         if request.method not in ("GET", "HEAD", "OPTIONS") and _cross_site(request):
             return PlainTextResponse("cross-site request blocked", status_code=403)
         return await call_next(request)
+
+    @app.middleware("http")
+    async def host_guard(request: Request, call_next):
+        # No login, so refuse unknown Host headers: blocks DNS-rebinding pages that
+        # would otherwise talk to the app from the user's own browser.
+        host = (request.headers.get("host") or "").rsplit(":", 1)[0].strip("[]").lower()
+        if settings.allowed_hosts and host not in settings.allowed_hosts:
+            return PlainTextResponse(
+                f"host {host!r} not allowed: add it to ALLOWED_HOSTS in .env", status_code=400)
+        response = await call_next(request)
+        response.headers.update(SECURITY_HEADERS)
+        return response
 
     def render(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLResponse:
         return templates.TemplateResponse(request, name, ctx, status_code=status_code)

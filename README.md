@@ -15,7 +15,7 @@ A self-hosted chat app that answers from your own notes and PDFs. Everything run
 - **Chat controls.** Stop a reply, regenerate it, edit your question and resend. Each chat has its own model and settings.
 - **Chat search and export.** Search across all chats. Export any chat as Markdown.
 - **Embedding progress.** A live progress bar while files are indexed.
-- **Your models, your rules.** You choose the chat models, the embedding model, the system prompt and the skills. Nothing is preselected or downloaded for you.
+- **Your models, your rules.** You choose the chat models, the embedding model, the system prompt and the skills. Nothing is set or downloaded for you: until you pick a default, new chats use the first chat model you installed.
 
 ## How it works
 
@@ -101,7 +101,7 @@ docker compose up -d --build
 
 Open http://127.0.0.1:8085. Pick your chat model in the model menu of a chat, or set a default on the Settings page.
 
-**Opening it from other devices (setup 2).** The app only listens on the machine itself (`127.0.0.1`) by default. To reach it from your phone or laptop, set `BIND_IP` in `.env` to the server's home-network or Tailscale IP, then run `docker compose up -d`.
+**Opening it from other devices (setup 2).** The app only listens on the machine itself (`127.0.0.1`) by default. To reach it from your phone or laptop, set `BIND_IP` in `.env` to the server's home-network or Tailscale IP, then run `docker compose up -d`. If you open it by a name instead of the IP (for example a Tailscale MagicDNS name), add that name to `ALLOWED_HOSTS`. Other names are refused, which protects the app from malicious web pages.
 
 **Using a GPU (NVIDIA).** Install the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), then add this to the `ollama` service in `docker-compose.yml`:
 
@@ -117,9 +117,9 @@ Open http://127.0.0.1:8085. Pick your chat model in the model menu of a chat, or
 
 ### Setup 3: hybrid (home server + PC)
 
-The home server keeps your library and creates embeddings. It runs fine on a Raspberry Pi 4/5 with 4 GB+ RAM. Your PC only runs the chat model, and the library stays usable while the PC is off.
+The home server keeps your library and creates embeddings. It runs on a Raspberry Pi 5 with 4 GB+ RAM. Your PC only runs the chat model, and the library stays usable while the PC is off.
 
-**Step 1. On the PC: install Ollama and open it to your network.**
+**Step 1. On the PC: install Ollama and open it to your network.** The commands below are for Linux. On macOS and Windows, set `OLLAMA_HOST` as described in the [Ollama FAQ](https://docs.ollama.com/faq#how-can-i-expose-ollama-on-my-network).
 
 ```bash
 ollama pull qwen3:8b            # or any chat model you like
@@ -167,11 +167,17 @@ Open `http://<BIND_IP>:8085` from any device in your network. The chat shows "Mo
 
 **Updating from your PC (optional).** `deploy.sh` copies the code to the server with rsync and rebuilds it there. Put `DEPLOY_HOST=<ssh host of the server>` in the PC's `.env`. The server keeps its own `.env` and `data/`, which are never overwritten.
 
+## Updating and your data
+
+Update to the latest version with `git pull && docker compose up -d --build`.
+
+Everything you add lives in `data/` next to `docker-compose.yml`: the SQLite database, your original files, the vectors and the Ollama models. Back up that folder to keep your library. It is never committed to git.
+
 ## Settings
 
 | Where | What you set |
 | --- | --- |
-| `.env` | Listen address and port, embedding model (required), chat Ollama address, default chat model. Every option is explained in `.env.example`. |
+| `.env` | Listen address and port, allowed host names, embedding model (required), chat Ollama address, default chat model. Every option is explained in `.env.example`. |
 | Settings page | System prompt, default model, default temperature, context size and search settings. Once saved, it wins over `CHAT_MODEL` in `.env`. |
 | `config.yaml` | Passage size and overlap, embedding batch size, upload size limit. Restart the app after changes. |
 

@@ -294,3 +294,22 @@ def test_vector_calls_never_drop_collection_with_other_layout(library):
     assert library.vectors.client.collection_exists("chunks")
     with pytest.raises(RuntimeError, match="EMBED_DIM"):
         VectorStore(library.vectors.client, 0).ensure()
+
+
+def test_file_actions_work_without_embed_dim_when_nothing_indexed(settings):
+    from dataclasses import replace
+
+    from qdrant_client import QdrantClient
+
+    from app.db import Database
+    from app.library import Library
+    from app.vectors import VectorStore
+    from tests.conftest import FakeEmbedder
+    s = replace(settings, embed_dim=0)
+    lib = Library(s, Database(s.db_path), VectorStore(QdrantClient(":memory:"), 0), FakeEmbedder())
+    cid = lib.create_collection("A", "")
+    other = lib.create_collection("B", "")
+    fid = lib.add_file(meta(cid), "n.md", MD)  # queued, never indexed
+    lib.update_meta(fid, meta(other, name="renamed"))
+    lib.delete_file(fid)
+    assert lib.db.one("SELECT 1 FROM files WHERE id=?", fid) is None

@@ -45,6 +45,9 @@ class OllamaEmbedder:
                 json={"model": self.model, "input": inputs, "truncate": True},
                 timeout=300,
             )
+            if r.status_code == 501:
+                raise EmbedError(f"{self.model} can't create embeddings. Set EMBED_MODEL to an "
+                                 "embedding model, e.g. nomic-embed-text")
             r.raise_for_status()
             vectors = r.json()["embeddings"]
         except (httpx.HTTPError, KeyError, ValueError) as e:
