@@ -25,6 +25,16 @@
     <label for="think">thinking</label>
     <label class="check"><input id="think" type="checkbox" name="think" value="1" {{ 'checked' if cfg.defaults.think }}> on</label>
   </div>
+  {% if embed_targets %}
+  <h2>Embedding</h2>
+  <div class="grid-form">
+    <label for="embed_target">Embed files on</label>
+    <select id="embed_target" name="embed_target">
+      {% for k, label in embed_targets.items() %}<option value="{{ k }}" {{ 'selected' if k == embed_target }}>{{ label }}</option>{% endfor %}
+    </select>
+  </div>
+  <p class="muted small">The chat machine needs the same embedding model pulled. With "Chat machine", files wait while it is off. Search always embeds on this server. A change applies from the next batch.</p>
+  {% endif %}
   <p><button>Save</button></p>
 </form>
 {% endblock %}

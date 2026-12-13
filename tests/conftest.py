@@ -25,7 +25,7 @@ class FakeEmbedder:
         h = hashlib.sha256(text.encode()).digest()
         return [b / 255 + 0.01 for b in h[:DIM]]
 
-    def embed_documents(self, texts, progress=None):
+    def embed_documents(self, texts, progress=None, cancelled=None):
         self.calls += 1
         if self.fail:
             raise RuntimeError("embedder down")

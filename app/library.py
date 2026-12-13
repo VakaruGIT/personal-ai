@@ -18,6 +18,7 @@ from pathlib import Path
 
 from .chunking import Chunk, ExtractError, chunk_markdown, chunk_pdf, extract_pdf_pages
 from .config import Settings
+from .embed import EmbedCancelled
 from .db import Database
 from .vectors import VectorStore
 
@@ -410,7 +411,9 @@ class Library:
             texts = [_embed_text(row["name"], c) for c in chunks]
             state["total"] = len(texts)
             vectors = self.embedder.embed_documents(
-                texts, progress=lambda n: state.update(done=n)) if texts else []
+                texts, progress=lambda n: state.update(done=n),
+                cancelled=lambda: self.db.one("SELECT 1 FROM files WHERE id=? AND sha256=?",
+                                              file_id, sha) is None) if texts else []
             with self._lock:
                 # Deleted or replaced while we were embedding: a newer job owns it.
                 current = self.db.one("SELECT * FROM files WHERE id=?", file_id)
@@ -428,6 +431,8 @@ class Library:
                 ]
                 self.vectors.replace_file(file_id, sha, vectors, payloads)
                 self._finish(file_id, sha, "ready", len(chunks))
+        except EmbedCancelled:
+            return  # deleted or replaced while waiting: a newer job (if any) owns it
         except ExtractError as e:
             self._finish(file_id, sha, "error", None, str(e))
         except Exception as e:
