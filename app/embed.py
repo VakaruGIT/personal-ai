@@ -18,7 +18,14 @@ class EmbedError(Exception):
 
 
 class EmbedUnreachable(EmbedError):
-    """Ollama is off, asleep or busy for now (network error, timeout, 5xx): worth retrying."""
+    """Ollama is off, asleep or busy for now (network error, timeout, 5xx): worth retrying.
+
+    `answered` is True for a 5xx reply: the host is up, so retries are limited.
+    """
+
+    def __init__(self, message: str, answered: bool = False):
+        super().__init__(message)
+        self.answered = answered
 
 
 class EmbedCancelled(Exception):
@@ -68,7 +75,7 @@ class OllamaEmbedder:
                                  "embedding model, e.g. nomic-embed-text")
             if r.status_code >= 500:  # e.g. out of memory while a chat model holds the GPU
                 raise EmbedUnreachable(f"embedding failed: {self.url} answered {r.status_code}: "
-                                       f"{r.text[:200]}")
+                                       f"{r.text[:200]}", answered=True)
             r.raise_for_status()
             vectors = r.json()["embeddings"]
         except TEMPORARY as e:
@@ -102,6 +109,7 @@ TARGETS = {
 }
 RETRY_REMOTE_AFTER = 60  # seconds to skip the chat machine after it failed (auto mode)
 REMOTE_WAIT = 30  # seconds between tries while waiting for the chat machine (remote mode)
+MAX_BUSY_RETRIES = 10  # tries for errors from hosts that are up (5xx, this server restarting)
 SAME_VECTORS = 0.99  # min cosine similarity of a probe embedded on both machines
 
 
@@ -136,7 +144,13 @@ class RoutedEmbedder:
                 progress(len(out))
         return out
 
+    def _wait(self, cancelled) -> None:
+        self.sleep(REMOTE_WAIT)
+        if cancelled and cancelled():
+            raise EmbedCancelled()
+
     def _embed_batch(self, batch: list[str], cancelled=None) -> list[list[float]]:
+        busy = 0  # retries spent on hosts that are up but failing
         while True:
             target = self.target()  # read per batch: a change in Settings applies mid-file
             if target == "local":
@@ -145,15 +159,24 @@ class RoutedEmbedder:
                 return self.local._embed(batch)
             try:
                 return self._remote_embed(batch)
-            except LocalEmbedError:
-                raise
+            except LocalEmbedError as e:
+                # This server failed the model check: retry briefly if it's only restarting.
+                if not isinstance(e.__cause__, EmbedUnreachable) or busy >= MAX_BUSY_RETRIES:
+                    raise
+                busy += 1
+                log.warning("this server can't embed yet, retrying: %s", e)
+                self._wait(cancelled)
+                continue
             except EmbedUnreachable as e:
                 if target == "remote":
-                    # Files wait for the chat machine instead of failing while it sleeps.
+                    # Files wait for the chat machine while it is off; a host that is up but
+                    # keeps failing (5xx) gets limited retries, so the queue can't stall forever.
+                    if e.answered:
+                        if busy >= MAX_BUSY_RETRIES:
+                            raise EmbedError(f"the chat machine kept failing: {e}") from e
+                        busy += 1
                     log.warning("waiting for the chat machine to embed: %s", e)
-                    self.sleep(REMOTE_WAIT)
-                    if cancelled and cancelled():
-                        raise EmbedCancelled() from None
+                    self._wait(cancelled)
                     continue
                 log.warning("chat machine unreachable, using this server for %ds: %s",
                             RETRY_REMOTE_AFTER, e)

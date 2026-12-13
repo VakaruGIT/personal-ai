@@ -173,7 +173,17 @@ def test_local_down_during_check_is_not_blamed_on_pc(pair):
     router.sleep = naps.append
     with pytest.raises(LocalEmbedError, match="this server"):
         router.embed_documents(["a"])
-    assert not naps  # did not wait for a healthy PC
+    assert len(naps) == embed.MAX_BUSY_RETRIES  # brief retries, then a clear error
+    assert not pair[1].batches
+
+    def local_config_error(inputs):
+        raise EmbedError("embedding failed: 404 model not found")
+
+    pair[0]._embed = local_config_error
+    naps.clear()
+    with pytest.raises(LocalEmbedError):
+        router.embed_documents(["a"])
+    assert not naps  # config errors fail at once
     state["target"] = "auto"
     pair[0]._embed = real
     router.embed_documents(["b"])
@@ -211,3 +221,49 @@ def test_bad_url_is_not_temporary():
     with pytest.raises(EmbedError) as e:
         OllamaEmbedder("192.168.1.10:11434", "nomic-embed-text")._embed(["a"])
     assert not isinstance(e.value, EmbedUnreachable)
+
+
+def test_local_restart_during_check_recovers(pair):
+    router, _ = make(pair, "remote")
+    real, fails = pair[0]._embed, [2]
+
+    def flaky(inputs):
+        if fails[0]:
+            fails[0] -= 1
+            raise EmbedUnreachable("restarting")
+        return real(inputs)
+
+    pair[0]._embed = flaky
+    router.embed_documents(["a"])
+    assert pair[1].batches == [["search_document: a"]]
+
+
+def test_remote_busy_pc_gives_up(pair):
+    router, _ = make(pair, "remote")
+    router._remote_checked = True
+
+    def busy(inputs):
+        raise EmbedUnreachable("answered 500: out of memory", answered=True)
+
+    pair[1]._embed = busy
+    naps = []
+    router.sleep = naps.append
+    with pytest.raises(EmbedError, match="kept failing") as e:
+        router.embed_documents(["a"])
+    assert not isinstance(e.value, EmbedUnreachable)
+    assert len(naps) == embed.MAX_BUSY_RETRIES
+
+
+def test_remote_off_pc_waits_without_limit(pair):
+    router, _ = make(pair, "remote")
+    pair[1].down = True
+    naps = []
+
+    def nap(s):
+        naps.append(s)
+        if len(naps) == embed.MAX_BUSY_RETRIES + 5:
+            pair[1].down = False
+
+    router.sleep = nap
+    router.embed_documents(["a"])
+    assert pair[1].batches == [["search_document: a"]]
