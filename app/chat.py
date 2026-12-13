@@ -442,7 +442,7 @@ class Chats:
                 where += f" (page {c['page']})"
             block = f"[{n}] {where}\n{c['text']}"
             if tokens(block) > ctx_budget:
-                break
+                continue  # a shorter, lower-ranked excerpt may still fit
             ctx_budget -= tokens(block)
             blocks.append(block)
             sources.append({"n": n, "file_id": c.get("file_id"), "file_name": c.get("file_name"),
@@ -455,6 +455,9 @@ class Chats:
                        "so in one line, then give your best answer marked as a guess.\n\n"
                        + "\n\n".join(blocks))
             budget -= tokens("\n\n".join(blocks)) + 10
+        elif chunks:
+            system += ("\n\n## Library context\nMatching notes were found but are too long for "
+                       "the context window. Answer from your own knowledge without citations.")
         elif chat["settings"]["rag"]:
             system += ("\n\n## Library context\nNothing in the library matched this question. "
                        "Answer from your own knowledge without citations.")
@@ -507,6 +510,9 @@ class Chats:
             return
         if sources:
             yield {"type": "sources", "items": sources}
+        elif chunks:
+            yield {"type": "warning", "text": "matching notes are too long for num_ctx, "
+                   "answering without them"}
         if stop.is_set():
             yield stopped_early()
             return

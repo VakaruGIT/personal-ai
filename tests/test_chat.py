@@ -431,3 +431,29 @@ def test_thinking_without_answer_says_so(chats, llm):
     llm.reply = []
     evs = events(chats, cid, "q")
     assert evs[-1]["type"] == "error" and "only produced thinking" in evs[-1]["text"]
+
+
+def _chunk(text, n):
+    return {"file_id": n, "file_name": f"f{n}", "heading": "", "page": None, "kind": "md",
+            "score": 0.9, "text": text}
+
+
+def test_oversized_chunk_is_skipped_not_the_rest(chats):
+    cid = chats.create()
+    chats.update_settings(cid, "", True, False, [], [], {"num_ctx": "2048"})
+    chat = chats.get(cid)
+    msgs, sources = chats.build_messages(chat, "q", [_chunk("x" * 9000, 1), _chunk("small", 2)], [])
+    assert [s["file_id"] for s in sources] == [2]
+    assert "[1] f2\nsmall" in msgs[0]["content"]
+
+
+def test_no_chunk_fits_is_not_called_no_match(chats, llm):
+    cid = chats.create()
+    chats.update_settings(cid, "", True, False, [], [], {"num_ctx": "2048"})
+    chat = chats.get(cid)
+    msgs, sources = chats.build_messages(chat, "q", [_chunk("x" * 9000, 1)], [])
+    assert sources == [] and "too long" in msgs[0]["content"]
+    assert "Nothing in the library matched" not in msgs[0]["content"]
+    chats._retrieve = lambda q, s: [_chunk("x" * 9000, 1)]
+    evs = list(chats.reply(cid, "q"))
+    assert any(e["type"] == "warning" and "too long" in e["text"] for e in evs)
