@@ -6,6 +6,11 @@ from collections.abc import Iterator
 import httpx
 
 
+# Counts and durations (ns) Ollama reports at the end of a reply.
+STATS = ("eval_count", "eval_duration", "prompt_eval_count", "prompt_eval_duration",
+         "load_duration", "total_duration")
+
+
 class LLMError(Exception):
     pass
 
@@ -53,8 +58,7 @@ class OllamaChat:
                     if msg.get("content"):
                         yield {"content": msg["content"]}
                     if data.get("done"):
-                        yield {"done": True, "eval_count": data.get("eval_count", 0),
-                               "eval_duration": data.get("eval_duration", 0)}
+                        yield {"done": True, **{k: data.get(k, 0) for k in STATS}}
                         return
         except httpx.ConnectError as e:
             raise LLMError(f"model offline: cannot reach Ollama at {self.url}") from e

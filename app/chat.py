@@ -9,6 +9,7 @@ import logging
 import math
 import re
 import threading
+import time
 from collections.abc import Iterator
 
 from .db import Database
@@ -78,6 +79,19 @@ def _excerpt(n: int, where: str, text: str) -> str:
     """One library excerpt, fenced. Tags inside the file text can't close the fence early."""
     where, text = (_strip_tags(v) for v in (where, text))
     return f"<excerpt>\n[{n}] {where}\n{text}\n</excerpt>"
+
+
+def _log_turn(chat_id: int, model: str, num_ctx: int, search_secs: float, found: int,
+              used: int, stats: dict, outcome: str) -> None:
+    """One line per reply, to see where time goes. No message text is logged."""
+    def secs(key: str) -> float:
+        return stats.get(key, 0) / 1e9
+    log.info("chat %d: %s model=%s search=%.2fs chunks=%d/%d prompt_tokens=%s/%d "
+             "answer_tokens=%s load=%.1fs prompt=%.1fs answer=%.1fs total=%.1fs",
+             chat_id, outcome, model, search_secs, used, found,
+             stats.get("prompt_eval_count", "?"), num_ctx, stats.get("eval_count", "?"),
+             secs("load_duration"), secs("prompt_eval_duration"), secs("eval_duration"),
+             secs("total_duration"))
 
 
 def tokens(text: str) -> int:
@@ -524,12 +538,15 @@ class Chats:
         if stop.is_set():
             yield stopped_early()
             return
+        search_secs = 0.0
         if chat["settings"]["rag"]:
+            started = time.monotonic()
             try:
                 chunks = self._retrieve(question, chat["settings"])
             except Exception as e:
                 log.exception("retrieval failed")
                 yield {"type": "warning", "text": f"library search failed, answering without it ({e})"}
+            search_secs = time.monotonic() - started
 
         try:
             messages, sources = self.build_messages(chat, question, chunks, history)
@@ -589,6 +606,8 @@ class Chats:
                 self._note(chat_id, f"error: {error}")
             elif stopped:
                 self._note(chat_id, "stopped")
+            _log_turn(chat_id, chat["model"], s["num_ctx"], search_secs, len(chunks),
+                      len(sources), stats, "error" if error else "stopped" if stopped else "ok")
         if stopped:
             yield {"type": "stopped"}
         elif not error:

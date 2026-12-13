@@ -494,3 +494,33 @@ def test_excerpt_tag_strip_keeps_text_on_other_lines(chats):
     text = "Quote with <excerpt when needed.\nKeep this line.\nIf a > b then stop."
     msgs, _ = chats.build_messages(chat, "q", [_chunk(text, 1)], [])
     assert "Keep this line." in msgs[0]["content"] and "If a > b" in msgs[0]["content"]
+
+
+def test_ollama_done_stats_are_passed_on(monkeypatch):
+    import httpx
+
+    from app.llm import OllamaChat
+
+    done = {"done": True, "eval_count": 5, "eval_duration": 2, "prompt_eval_count": 900,
+            "prompt_eval_duration": 3, "load_duration": 4, "total_duration": 9}
+
+    def handler(request):
+        return httpx.Response(200, content=json.dumps(done).encode() + b"\n")
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(httpx, "stream", lambda method, url, **k: client.stream(method, url, json=k["json"]))
+    assert list(OllamaChat("http://x").stream("m", [], {}, think=False)) == [done]
+
+
+def test_each_turn_logs_timings_without_text(chats, llm, caplog):
+    cid = chats.create()
+    with caplog.at_level("INFO", logger="app.chat"):
+        events(chats, cid, "secret question")
+    lines = [r.getMessage() for r in caplog.records if r.name == "app.chat"]
+    assert len(lines) == 1
+    assert f"chat {cid}: ok model=" in lines[0] and "answer_tokens=10" in lines[0]
+    assert "secret" not in lines[0]
+    llm.online = False
+    caplog.clear()
+    with caplog.at_level("INFO", logger="app.chat"):
+        events(chats, cid, "again")
+    assert any(f"chat {cid}: error" in r.getMessage() for r in caplog.records)
