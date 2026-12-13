@@ -18,8 +18,16 @@
     el.innerHTML = DOMPurify.sanitize(marked.parse(text));
   }
 
-  function scrollDown() {
-    messages.scrollTop = messages.scrollHeight;
+  // Follow new output only while the reader is at the bottom: scrolling up to read
+  // stops it, scrolling back down resumes it.
+  let follow = true;
+  messages.addEventListener("scroll", () => {
+    follow = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 40;
+  });
+
+  function scrollDown(force) {
+    if (force) follow = true;
+    if (follow) messages.scrollTop = messages.scrollHeight;
   }
 
   function add(cls, text) {
@@ -56,7 +64,7 @@
 
   // Render stored assistant messages.
   document.querySelectorAll(".msg.assistant .md").forEach((el) => renderMd(el, el.textContent));
-  scrollDown();
+  scrollDown(true);
 
   function setSending(on) {
     sendBtn.textContent = on ? "Stop" : "Send";
@@ -184,6 +192,7 @@
             accepted = true;
             if (redo) dropLastTurn(); // the server has rewound: mirror it only now
             add("user", ev.text);
+            scrollDown(true); // own message: jump to it
             const cur = document.querySelector(".chat-list li.current a");
             if (cur && cur.textContent.trim() === "New chat") cur.textContent = ev.text.split("\n")[0].slice(0, 60);
             showWaiting();
