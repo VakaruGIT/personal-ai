@@ -224,6 +224,7 @@ Planned, in no fixed order. Ideas and pull requests are welcome in the issues.
 - [Mobile app, as a PWA first](https://github.com/VakaruGIT/personal-ai/issues/5)
 - [Optional login](https://github.com/VakaruGIT/personal-ai/issues/6)
 - [Run the container as a non-root user](https://github.com/VakaruGIT/personal-ai/issues/7)
+- [Memory: facts about the user](https://github.com/VakaruGIT/personal-ai/issues/13)
 
 ## Development
 
@@ -233,6 +234,8 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 ```
 
 The tests use an in-memory Qdrant and fake models, so no services need to run.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to propose changes.
 
 ## License
 
