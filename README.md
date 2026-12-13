@@ -234,6 +234,8 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 
 The tests use an in-memory Qdrant and fake models, so no services need to run.
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to propose changes.
+
 ## License
 
 [MIT](LICENSE). The Fabric prompts in `skills/fabric/` keep their own MIT license.
