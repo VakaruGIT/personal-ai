@@ -18,7 +18,19 @@ class EmbedError(Exception):
 
 
 class EmbedUnreachable(EmbedError):
-    """Ollama could not be reached or did not answer in time (host off or asleep)."""
+    """Ollama is off, asleep or busy for now (network error, timeout, 5xx): worth retrying."""
+
+
+class EmbedCancelled(Exception):
+    """The file is no longer wanted (deleted or replaced) while waiting to embed it."""
+
+
+class LocalEmbedError(EmbedError):
+    """This server's own Ollama failed during the chat machine check."""
+
+
+# Errors that mean "not reachable right now". Others (bad URL, proxy, protocol) are config errors.
+TEMPORARY = (httpx.NetworkError, httpx.TimeoutException, httpx.RemoteProtocolError)
 
 
 class OllamaEmbedder:
@@ -31,7 +43,7 @@ class OllamaEmbedder:
         self.doc_prefix = DOC_PREFIX if nomic else ""
         self.query_prefix = QUERY_PREFIX if nomic else ""
 
-    def embed_documents(self, texts: list[str], progress=None) -> list[list[float]]:
+    def embed_documents(self, texts: list[str], progress=None, cancelled=None) -> list[list[float]]:
         """Embed in batches; `progress(done)` is called after each batch."""
         out: list[list[float]] = []
         for i in range(0, len(texts), self.batch_size):
@@ -54,11 +66,14 @@ class OllamaEmbedder:
             if r.status_code == 501:
                 raise EmbedError(f"{self.model} can't create embeddings. Set EMBED_MODEL to an "
                                  "embedding model, e.g. nomic-embed-text")
+            if r.status_code >= 500:  # e.g. out of memory while a chat model holds the GPU
+                raise EmbedUnreachable(f"embedding failed: {self.url} answered {r.status_code}: "
+                                       f"{r.text[:200]}")
             r.raise_for_status()
             vectors = r.json()["embeddings"]
-        except httpx.TransportError as e:
+        except TEMPORARY as e:
             raise EmbedUnreachable(f"embedding failed: {self.url} unreachable ({type(e).__name__})") from e
-        except (httpx.HTTPError, KeyError, ValueError) as e:
+        except (httpx.HTTPError, httpx.InvalidURL, KeyError, ValueError) as e:
             raise EmbedError(f"embedding failed: {e}") from e
         if len(vectors) != len(inputs):
             raise EmbedError(f"expected {len(inputs)} embeddings, got {len(vectors)}")
@@ -70,9 +85,9 @@ class OllamaEmbedder:
             r = httpx.get(f"{self.url}/api/tags", timeout=10)
             r.raise_for_status()
             names = {m["name"] for m in r.json().get("models", [])}
-        except httpx.TransportError as e:
+        except TEMPORARY as e:
             raise EmbedUnreachable(f"{self.url} unreachable ({type(e).__name__})") from e
-        except (httpx.HTTPError, KeyError, ValueError) as e:
+        except (httpx.HTTPError, httpx.InvalidURL, KeyError, ValueError) as e:
             raise EmbedError(f"can't list models on {self.url}: {e}") from e
         if self.model in names or f"{self.model}:latest" in names:
             return
@@ -111,16 +126,17 @@ class RoutedEmbedder:
         t = self.get_target()
         return t if self.remote is not None and t in TARGETS else "local"
 
-    def embed_documents(self, texts: list[str], progress=None) -> list[list[float]]:
+    def embed_documents(self, texts: list[str], progress=None, cancelled=None) -> list[list[float]]:
+        """`cancelled()` is asked while waiting for the chat machine; True raises EmbedCancelled."""
         out: list[list[float]] = []
         for i in range(0, len(texts), self.batch_size):
             batch = [self.doc_prefix + t for t in texts[i:i + self.batch_size]]
-            out.extend(self._embed_batch(batch))
+            out.extend(self._embed_batch(batch, cancelled))
             if progress:
                 progress(len(out))
         return out
 
-    def _embed_batch(self, batch: list[str]) -> list[list[float]]:
+    def _embed_batch(self, batch: list[str], cancelled=None) -> list[list[float]]:
         while True:
             target = self.target()  # read per batch: a change in Settings applies mid-file
             if target == "local":
@@ -129,11 +145,15 @@ class RoutedEmbedder:
                 return self.local._embed(batch)
             try:
                 return self._remote_embed(batch)
+            except LocalEmbedError:
+                raise
             except EmbedUnreachable as e:
                 if target == "remote":
                     # Files wait for the chat machine instead of failing while it sleeps.
                     log.warning("waiting for the chat machine to embed: %s", e)
                     self.sleep(REMOTE_WAIT)
+                    if cancelled and cancelled():
+                        raise EmbedCancelled() from None
                     continue
                 log.warning("chat machine unreachable, using this server for %ds: %s",
                             RETRY_REMOTE_AFTER, e)
@@ -148,6 +168,8 @@ class RoutedEmbedder:
         try:
             self._check_remote()
             return self.remote._embed(batch)
+        except LocalEmbedError:
+            raise
         except EmbedError:
             self._remote_checked = False  # the PC may come back with other models: check again
             raise
@@ -158,7 +180,12 @@ class RoutedEmbedder:
             return
         self.remote.ensure_model()
         probe = ["search_document: embedding consistency check"]
-        theirs, ours = self.remote._embed(probe)[0], self.local._embed(probe)[0]
+        theirs = self.remote._embed(probe)[0]
+        try:
+            ours = self.local._embed(probe)[0]
+        except EmbedError as e:
+            # Not the chat machine's fault: a plain error, never "wait for the chat machine".
+            raise LocalEmbedError(f"this server can't embed the check text: {e}") from e
         if len(theirs) != len(ours) or _cosine(theirs, ours) < SAME_VECTORS:
             raise EmbedError(f"the chat machine's {self.remote.model} makes different vectors than "
                              "this server's: pull the same model version on both")

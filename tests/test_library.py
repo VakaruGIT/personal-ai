@@ -116,7 +116,7 @@ def test_index_discards_result_if_file_replaced_meanwhile(library, monkeypatch):
     fid = library.add_file(meta(cid), "n.md", MD)
     real = library.embedder.embed_documents
 
-    def replace_during_embed(texts, progress=None):
+    def replace_during_embed(texts, progress=None, cancelled=None):
         library.db.run("UPDATE files SET sha256='changed', status='pending' WHERE id=?", fid)
         return real(texts)
 
@@ -244,7 +244,7 @@ def test_progress_tracked_while_embedding(library, monkeypatch):
     seen = []
     real = library.embedder.embed_documents
 
-    def watch(texts, progress=None):
+    def watch(texts, progress=None, cancelled=None):
         out = real(texts, progress)
         seen.append(library.progress(fid_box[0]))
         return out
@@ -313,3 +313,17 @@ def test_file_actions_work_without_embed_dim_when_nothing_indexed(settings):
     lib.update_meta(fid, meta(other, name="renamed"))
     lib.delete_file(fid)
     assert lib.db.one("SELECT 1 FROM files WHERE id=?", fid) is None
+
+
+def test_waiting_embed_cancelled_when_file_deleted(library):
+    from app.embed import EmbedCancelled
+    cid = library.create_collection("W")
+
+    def wait_then_cancel(texts, progress=None, cancelled=None):
+        library.db.run("DELETE FROM files")  # user deletes the file while it waits
+        assert cancelled()
+        raise EmbedCancelled()
+
+    library.embedder.embed_documents = wait_then_cancel
+    library.add_file(FileMeta("w", cid, []), "w.md", b"# W\nbody\n")
+    assert library.db.one("SELECT 1 FROM files") is None

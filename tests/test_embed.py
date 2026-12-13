@@ -158,3 +158,56 @@ def test_unreachable_is_reported(monkeypatch):
         e._embed(["a"])
     with pytest.raises(EmbedUnreachable):
         e.ensure_model()
+
+
+def test_local_down_during_check_is_not_blamed_on_pc(pair):
+    from app.embed import LocalEmbedError
+    router, state = make(pair, "remote")
+    real = pair[0]._embed
+
+    def local_down(inputs):
+        raise EmbedUnreachable("embedding failed: server unreachable")
+
+    pair[0]._embed = local_down
+    naps = []
+    router.sleep = naps.append
+    with pytest.raises(LocalEmbedError, match="this server"):
+        router.embed_documents(["a"])
+    assert not naps  # did not wait for a healthy PC
+    state["target"] = "auto"
+    pair[0]._embed = real
+    router.embed_documents(["b"])
+    assert pair[1].batches == [["search_document: b"]]  # PC not marked down
+
+
+def test_remote_wait_stops_when_file_is_gone(pair):
+    from app.embed import EmbedCancelled
+    router, _ = make(pair, "remote")
+    pair[1].down = True
+    with pytest.raises(EmbedCancelled):
+        router.embed_documents(["a"], cancelled=lambda: True)
+
+
+def _respond(monkeypatch, status, text=""):
+    import httpx
+    req = httpx.Request("POST", "http://pc/api/embed")
+    monkeypatch.setattr(embed.httpx, "post", lambda *a, **k: httpx.Response(status, text=text, request=req))
+
+
+def test_server_error_is_temporary(monkeypatch):
+    _respond(monkeypatch, 500, "model requires more system memory")
+    with pytest.raises(EmbedUnreachable, match="500"):
+        OllamaEmbedder("http://pc", "nomic-embed-text")._embed(["a"])
+
+
+def test_missing_model_is_not_temporary(monkeypatch):
+    _respond(monkeypatch, 404, '{"error":"model not found"}')
+    with pytest.raises(EmbedError) as e:
+        OllamaEmbedder("http://pc", "nomic-embed-text")._embed(["a"])
+    assert not isinstance(e.value, EmbedUnreachable)
+
+
+def test_bad_url_is_not_temporary():
+    with pytest.raises(EmbedError) as e:
+        OllamaEmbedder("192.168.1.10:11434", "nomic-embed-text")._embed(["a"])
+    assert not isinstance(e.value, EmbedUnreachable)
