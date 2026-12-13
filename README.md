@@ -224,6 +224,7 @@ Planned, in no fixed order. Ideas and pull requests are welcome in the issues.
 - [Mobile app, as a PWA first](https://github.com/VakaruGIT/personal-ai/issues/5)
 - [Optional login](https://github.com/VakaruGIT/personal-ai/issues/6)
 - [Run the container as a non-root user](https://github.com/VakaruGIT/personal-ai/issues/7)
+- [Memory: facts about the user](https://github.com/VakaruGIT/personal-ai/issues/13)
 
 ## Development
 
