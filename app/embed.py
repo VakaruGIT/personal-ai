@@ -110,6 +110,8 @@ TARGETS = {
 RETRY_REMOTE_AFTER = 60  # seconds to skip the chat machine after it failed (auto mode)
 REMOTE_WAIT = 30  # seconds between tries while waiting for the chat machine (remote mode)
 MAX_BUSY_RETRIES = 10  # tries for errors from hosts that are up (5xx, this server restarting)
+LOCAL_RETRY_WAITS = (5, 15, 30)  # seconds before each retry of a batch on this server
+LOCAL_NO_RETRY_FOR = 60  # after retries ran out, fail fast for this long (other queued files)
 SAME_VECTORS = 0.99  # min cosine similarity of a probe embedded on both machines
 
 
@@ -127,6 +129,7 @@ class RoutedEmbedder:
         self.doc_prefix = local.doc_prefix
         self.batch_size = local.batch_size
         self._remote_down_until = 0.0
+        self._local_no_retry_until = 0.0
         self._remote_checked = False
         self.sleep = time.sleep  # tests replace it
 
@@ -154,9 +157,9 @@ class RoutedEmbedder:
         while True:
             target = self.target()  # read per batch: a change in Settings applies mid-file
             if target == "local":
-                return self.local._embed(batch)
+                return self._local_embed(batch, cancelled)
             if target == "auto" and time.monotonic() < self._remote_down_until:
-                return self.local._embed(batch)
+                return self._local_embed(batch, cancelled)
             try:
                 return self._remote_embed(batch)
             except LocalEmbedError as e:
@@ -186,6 +189,35 @@ class RoutedEmbedder:
                 log.warning("chat machine can't embed, using this server for %ds: %s",
                             RETRY_REMOTE_AFTER, e)
             self._remote_down_until = time.monotonic() + RETRY_REMOTE_AFTER
+
+    def _local_embed(self, batch: list[str], cancelled=None) -> list[list[float]]:
+        """Embed on this server. Dropped connections and 5xx are retried a few times, so
+        one hiccup doesn't fail a whole file. A batch that ran into the read timeout is
+        retried only once: each try can take read_timeout seconds and adds load. When
+        retries run out, later batches skip them for LOCAL_NO_RETRY_FOR seconds."""
+        waits = LOCAL_RETRY_WAITS if time.monotonic() >= self._local_no_retry_until else ()
+        timeouts = 0
+        try:
+            for wait in waits:
+                try:
+                    return self.local._embed(batch)
+                except EmbedUnreachable as e:
+                    if _read_timeout(e):
+                        timeouts += 1
+                        if timeouts > 1:
+                            raise
+                    log.warning("embedding on this server failed, retrying in %ds: %s", wait, e)
+                    self.sleep(wait)
+                    if cancelled and cancelled():
+                        raise EmbedCancelled() from e
+            vectors = self.local._embed(batch)
+        except EmbedUnreachable:
+            # Still failing after the retries: the next files fail at once instead of
+            # each waiting through the same retries while this server is down.
+            self._local_no_retry_until = time.monotonic() + LOCAL_NO_RETRY_FOR
+            raise
+        self._local_no_retry_until = 0.0
+        return vectors
 
     def _remote_embed(self, batch: list[str]) -> list[list[float]]:
         try:
@@ -219,6 +251,12 @@ class RoutedEmbedder:
 
     def ensure_model(self) -> None:
         self.local.ensure_model()
+
+
+def _read_timeout(e: Exception) -> bool:
+    """Ollama got the request but did not answer in time (not a connect timeout)."""
+    cause = e.__cause__
+    return isinstance(cause, httpx.TimeoutException) and not isinstance(cause, httpx.ConnectTimeout)
 
 
 def _cosine(a: list[float], b: list[float]) -> float:
