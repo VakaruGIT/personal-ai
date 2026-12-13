@@ -17,9 +17,14 @@ class EmbedError(Exception):
     pass
 
 
+class EmbedUnreachable(EmbedError):
+    """Ollama could not be reached or did not answer in time (host off or asleep)."""
+
+
 class OllamaEmbedder:
-    def __init__(self, url: str, model: str, batch_size: int = 16):
+    def __init__(self, url: str, model: str, batch_size: int = 16, read_timeout: float = 300):
         self.url = url.rstrip("/")
+        self.read_timeout = read_timeout
         self.model = model
         self.batch_size = batch_size
         nomic = "nomic-embed-text" in model  # also e.g. hf.co/nomic-ai/nomic-embed-text-v1.5-GGUF
@@ -44,13 +49,15 @@ class OllamaEmbedder:
             r = httpx.post(
                 f"{self.url}/api/embed",
                 json={"model": self.model, "input": inputs, "truncate": True},
-                timeout=httpx.Timeout(300, connect=5),  # offline PC fails fast
+                timeout=httpx.Timeout(self.read_timeout, connect=5),  # offline PC fails fast
             )
             if r.status_code == 501:
                 raise EmbedError(f"{self.model} can't create embeddings. Set EMBED_MODEL to an "
                                  "embedding model, e.g. nomic-embed-text")
             r.raise_for_status()
             vectors = r.json()["embeddings"]
+        except httpx.TransportError as e:
+            raise EmbedUnreachable(f"embedding failed: {self.url} unreachable ({type(e).__name__})") from e
         except (httpx.HTTPError, KeyError, ValueError) as e:
             raise EmbedError(f"embedding failed: {e}") from e
         if len(vectors) != len(inputs):
@@ -59,9 +66,14 @@ class OllamaEmbedder:
 
     def ensure_model(self) -> None:
         """Check the embedding model is installed. Nothing is downloaded automatically."""
-        r = httpx.get(f"{self.url}/api/tags", timeout=10)
-        r.raise_for_status()
-        names = {m["name"] for m in r.json().get("models", [])}
+        try:
+            r = httpx.get(f"{self.url}/api/tags", timeout=10)
+            r.raise_for_status()
+            names = {m["name"] for m in r.json().get("models", [])}
+        except httpx.TransportError as e:
+            raise EmbedUnreachable(f"{self.url} unreachable ({type(e).__name__})") from e
+        except (httpx.HTTPError, KeyError, ValueError) as e:
+            raise EmbedError(f"can't list models on {self.url}: {e}") from e
         if self.model in names or f"{self.model}:latest" in names:
             return
         raise EmbedError(f"embedding model {self.model} is not installed in Ollama. "
@@ -74,6 +86,8 @@ TARGETS = {
     "auto": "Chat machine when reachable, else this server",
 }
 RETRY_REMOTE_AFTER = 60  # seconds to skip the chat machine after it failed (auto mode)
+REMOTE_WAIT = 30  # seconds between tries while waiting for the chat machine (remote mode)
+SAME_VECTORS = 0.99  # min cosine similarity of a probe embedded on both machines
 
 
 class RoutedEmbedder:
@@ -90,6 +104,8 @@ class RoutedEmbedder:
         self.doc_prefix = local.doc_prefix
         self.batch_size = local.batch_size
         self._remote_down_until = 0.0
+        self._remote_checked = False
+        self.sleep = time.sleep  # tests replace it
 
     def target(self) -> str:
         t = self.get_target()
@@ -105,20 +121,58 @@ class RoutedEmbedder:
         return out
 
     def _embed_batch(self, batch: list[str]) -> list[list[float]]:
-        target = self.target()  # read per batch: a change in Settings applies mid-file
-        if target == "remote":
-            return self.remote._embed(batch)
-        if target == "auto" and time.monotonic() >= self._remote_down_until:
+        while True:
+            target = self.target()  # read per batch: a change in Settings applies mid-file
+            if target == "local":
+                return self.local._embed(batch)
+            if target == "auto" and time.monotonic() < self._remote_down_until:
+                return self.local._embed(batch)
             try:
-                return self.remote._embed(batch)
-            except EmbedError as e:
-                log.warning("chat machine embedding failed, using this server for %ds: %s",
+                return self._remote_embed(batch)
+            except EmbedUnreachable as e:
+                if target == "remote":
+                    # Files wait for the chat machine instead of failing while it sleeps.
+                    log.warning("waiting for the chat machine to embed: %s", e)
+                    self.sleep(REMOTE_WAIT)
+                    continue
+                log.warning("chat machine unreachable, using this server for %ds: %s",
                             RETRY_REMOTE_AFTER, e)
-                self._remote_down_until = time.monotonic() + RETRY_REMOTE_AFTER
-        return self.local._embed(batch)
+            except EmbedError as e:
+                if target == "remote":
+                    raise
+                log.warning("chat machine can't embed, using this server for %ds: %s",
+                            RETRY_REMOTE_AFTER, e)
+            self._remote_down_until = time.monotonic() + RETRY_REMOTE_AFTER
+
+    def _remote_embed(self, batch: list[str]) -> list[list[float]]:
+        try:
+            self._check_remote()
+            return self.remote._embed(batch)
+        except EmbedError:
+            self._remote_checked = False  # the PC may come back with other models: check again
+            raise
+
+    def _check_remote(self) -> None:
+        """Vectors from both machines share one index, so they must come from the same model."""
+        if self._remote_checked:
+            return
+        self.remote.ensure_model()
+        probe = ["search_document: embedding consistency check"]
+        theirs, ours = self.remote._embed(probe)[0], self.local._embed(probe)[0]
+        if len(theirs) != len(ours) or _cosine(theirs, ours) < SAME_VECTORS:
+            raise EmbedError(f"the chat machine's {self.remote.model} makes different vectors than "
+                             "this server's: pull the same model version on both")
+        self._remote_checked = True
 
     def embed_query(self, text: str) -> list[float]:
         return self.local.embed_query(text)
 
     def ensure_model(self) -> None:
         self.local.ensure_model()
+
+
+def _cosine(a: list[float], b: list[float]) -> float:
+    dot = sum(x * y for x, y in zip(a, b))
+    na = sum(x * x for x in a) ** 0.5
+    nb = sum(y * y for y in b) ** 0.5
+    return dot / (na * nb) if na and nb else 0.0

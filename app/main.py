@@ -66,7 +66,8 @@ def create_app(settings: Settings | None = None, library: Library | None = None,
         # A separate chat machine (often faster than the server) can embed files too.
         remote = None
         if settings.chat_url.rstrip("/") != settings.embed_url.rstrip("/"):
-            remote = OllamaEmbedder(settings.chat_url, settings.embed_model, settings.embed_batch)
+            remote = OllamaEmbedder(settings.chat_url, settings.embed_model, settings.embed_batch,
+                                    read_timeout=60)  # a PC asleep mid-request: give up sooner
         embedder = RoutedEmbedder(local, remote, lambda: db.get_meta("embed_target") or "local")
         vectors = VectorStore(QdrantClient(url=settings.qdrant_url), settings.embed_dim)
         library = Library(settings, db, vectors, embedder)
