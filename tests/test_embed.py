@@ -267,3 +267,104 @@ def test_remote_off_pc_waits_without_limit(pair):
     router.sleep = nap
     router.embed_documents(["a"])
     assert pair[1].batches == [["search_document: a"]]
+
+
+class Flaky(FakeOllama):
+    """Fails the first `failures` calls with `error`, then works."""
+
+    def __init__(self, failures, error=None):
+        super().__init__("server")
+        self.failures = failures
+        self.error = error or EmbedUnreachable("embedding failed: unreachable (ConnectError)")
+        self.tries = 0
+
+    def _embed(self, inputs):
+        self.tries += 1
+        if self.tries <= self.failures:
+            raise self.error
+        return super()._embed(inputs)
+
+
+def test_local_connection_error_is_retried():
+    local = Flaky(2)
+    router, _ = make((local, None), "local")
+    waits = []
+    router.sleep = waits.append
+    assert router.embed_documents(["a", "b"]) == [[1.0, 0.0], [1.0, 0.0]]
+    assert local.tries == 3 and waits == list(embed.LOCAL_RETRY_WAITS[:2])
+
+
+def test_local_gives_up_after_retries():
+    local = Flaky(99)
+    router, _ = make((local, None), "local")
+    with pytest.raises(EmbedUnreachable):
+        router.embed_documents(["a"])
+    assert local.tries == len(embed.LOCAL_RETRY_WAITS) + 1
+
+
+def test_local_permanent_error_is_not_retried():
+    local = Flaky(99, EmbedError("nomic-embed-text can't create embeddings"))
+    router, _ = make((local, None), "local")
+    with pytest.raises(EmbedError):
+        router.embed_documents(["a"])
+    assert local.tries == 1
+
+
+def test_local_retry_stops_when_file_is_gone():
+    local = Flaky(99)
+    router, _ = make((local, None), "local")
+    with pytest.raises(embed.EmbedCancelled):
+        router.embed_documents(["a"], cancelled=lambda: True)
+    assert local.tries == 1
+
+
+def test_auto_fallback_to_local_is_retried(pair):
+    local = Flaky(1)
+    pc = pair[1]
+    pc.down = True
+    router, _ = make((local, pc), "auto")
+    router.embed_documents(["a"])
+    assert local.batches == [["search_document: a"]]
+
+
+def _timed_out():
+    import httpx
+    try:
+        raise httpx.ReadTimeout("timed out")
+    except httpx.ReadTimeout as cause:
+        try:
+            raise EmbedUnreachable("embedding failed: unreachable (ReadTimeout)") from cause
+        except EmbedUnreachable as e:
+            return e
+
+
+def test_local_read_timeout_is_retried_once():
+    local = Flaky(99, _timed_out())
+    router, _ = make((local, None), "local")
+    with pytest.raises(EmbedUnreachable):
+        router.embed_documents(["a"])
+    assert local.tries == 2
+
+
+def test_local_read_timeout_then_success():
+    local = Flaky(1, _timed_out())
+    router, _ = make((local, None), "local")
+    assert router.embed_documents(["a"]) == [[1.0, 0.0]]
+    assert local.tries == 2
+
+
+def test_local_down_fails_next_files_fast(monkeypatch):
+    local = Flaky(99)
+    router, _ = make((local, None), "local")
+    waits = []
+    router.sleep = waits.append
+    with pytest.raises(EmbedUnreachable):
+        router.embed_documents(["a"])
+    assert len(waits) == len(embed.LOCAL_RETRY_WAITS)
+    waits.clear()
+    with pytest.raises(EmbedUnreachable):
+        router.embed_documents(["b"])  # next file: no waiting while the server is down
+    assert waits == []
+    local.failures = 0  # server back, and the quiet period is over
+    monkeypatch.setattr(embed.time, "monotonic", lambda: 10**9)
+    assert router.embed_documents(["c"]) == [[1.0, 0.0]]
