@@ -37,6 +37,9 @@ PARAMS = {
 CHARS_PER_TOKEN = 3      # conservative: overestimating tokens keeps us inside num_ctx
 ANSWER_RESERVE = 1024    # tokens kept free for the reply
 CONTEXT_SHARE = 0.6      # retrieved chunks may use at most this share of the prompt budget
+EMPTY_ANSWER = "the model returned an empty answer, try Regenerate"
+EMPTY_AFTER_THINKING = ("the model only produced thinking and no answer, try Regenerate, "
+                        "turn thinking off or raise num_ctx")
 
 
 class ChatError(Exception):
@@ -529,6 +532,9 @@ class Chats:
                     yield {"type": "token", "text": piece["content"]}
                 elif piece.get("done"):
                     stats = piece
+            if not stopped and not "".join(content).strip():
+                error = EMPTY_ANSWER if not thinking else EMPTY_AFTER_THINKING
+                yield {"type": "error", "text": error}
         except LLMError as e:
             error = str(e)
             yield {"type": "error", "text": error}
@@ -539,7 +545,7 @@ class Chats:
             # Runs on success, error, stop and client disconnect: keep whatever was generated.
             stream.close()  # closes the HTTP stream, which makes Ollama stop generating
             text = "".join(content)
-            if text:
+            if text.strip():
                 self.db.run(
                     """INSERT INTO messages(chat_id, role, content, thinking, sources)
                        VALUES (?, 'assistant', ?, ?, ?)""",

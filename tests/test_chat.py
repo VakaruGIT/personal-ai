@@ -411,3 +411,23 @@ def test_old_out_of_range_settings_are_clamped_on_load(chats, library):
     cid = chats.create()
     library.db.run("UPDATE chats SET settings=? WHERE id=?", json.dumps({"num_ctx": 512}), cid)
     assert chats.get(cid)["settings"]["num_ctx"] == 2048
+
+
+def test_empty_answer_is_an_error(chats, llm):
+    cid = chats.create()
+    llm.reply = ["  "]
+    evs = events(chats, cid, "q")
+    assert [e["type"] for e in evs][-1] == "error" and "empty answer" in evs[-1]["text"]
+    msgs = chats.messages(cid)
+    assert [m["role"] for m in msgs] == ["user", "note"]  # whitespace answer not saved
+    assert msgs[-1]["content"].startswith("error:")
+    assert chats.rewind(cid) == "q"  # regenerate clears the error note too
+    assert chats.messages(cid) == []
+
+
+def test_thinking_without_answer_says_so(chats, llm):
+    cid = chats.create()
+    chats.update_settings(cid, "", False, True, [], [], {})
+    llm.reply = []
+    evs = events(chats, cid, "q")
+    assert evs[-1]["type"] == "error" and "only produced thinking" in evs[-1]["text"]
