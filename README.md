@@ -165,6 +165,8 @@ docker compose up -d --build
 
 Open `http://<BIND_IP>:8085` from any device in your network. The chat shows "Model offline" while the PC is asleep, and the library keeps working.
 
+**Faster indexing (optional).** The PC usually embeds files much faster than the server. Pull the embedding model there too (`ollama pull nomic-embed-text`), then set "Embed files on" in Settings to the chat machine, or to "Chat machine when reachable, else this server". Search keeps using the server, so the library still works while the PC is off.
+
 **Updating from your PC (optional).** `deploy.sh` copies the code to the server with rsync and rebuilds it there. Put `DEPLOY_HOST=<ssh host of the server>` in the PC's `.env`. The server keeps its own `.env` and `data/`, which are never overwritten.
 
 ## Updating and your data
@@ -178,7 +180,7 @@ Everything you add lives in `data/` next to `docker-compose.yml`: the SQLite dat
 | Where | What you set |
 | --- | --- |
 | `.env` | Listen address and port, allowed host names, embedding model (required), chat Ollama address, default chat model. Every option is explained in `.env.example`. |
-| Settings page | System prompt, default model, default temperature, context size and search settings. Once saved, it wins over `CHAT_MODEL` in `.env`. |
+| Settings page | System prompt, default model, default temperature, context size, search settings and where files are embedded. Once saved, it wins over `CHAT_MODEL` in `.env`. |
 | `config.yaml` | Passage size and overlap, embedding batch size, upload size limit. Restart the app after changes. |
 
 Changing `EMBED_MODEL` or `EMBED_DIM` reindexes all files automatically on the next start.

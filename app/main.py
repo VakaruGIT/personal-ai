@@ -17,7 +17,7 @@ from qdrant_client import QdrantClient
 from .chat import PARAMS, ChatError, Chats
 from .config import ROOT, Settings, load_settings
 from .db import Database
-from .embed import OllamaEmbedder
+from .embed import TARGETS, OllamaEmbedder, RoutedEmbedder
 from .library import FileMeta, Library, LibraryError, parse_tags
 from .llm import OllamaChat
 from .skills import TEMPLATE, SkillError, Skills, parse
@@ -62,7 +62,12 @@ def create_app(settings: Settings | None = None, library: Library | None = None,
     background = library is None  # tests inject their own library and run inline
     if library is None:
         db = Database(settings.db_path)
-        embedder = OllamaEmbedder(settings.embed_url, settings.embed_model, settings.embed_batch)
+        local = OllamaEmbedder(settings.embed_url, settings.embed_model, settings.embed_batch)
+        # A separate chat machine (often faster than the server) can embed files too.
+        remote = None
+        if settings.chat_url.rstrip("/") != settings.embed_url.rstrip("/"):
+            remote = OllamaEmbedder(settings.chat_url, settings.embed_model, settings.embed_batch)
+        embedder = RoutedEmbedder(local, remote, lambda: db.get_meta("embed_target") or "local")
         vectors = VectorStore(QdrantClient(url=settings.qdrant_url), settings.embed_dim)
         library = Library(settings, db, vectors, embedder)
     skills = skills or Skills(library.db)
@@ -477,22 +482,33 @@ def create_app(settings: Settings | None = None, library: Library | None = None,
 
     # ---------- global settings ----------
 
+    def embed_ctx() -> dict:
+        """Embedding target choice; only offered when there is a separate chat machine."""
+        router = library.embedder if isinstance(library.embedder, RoutedEmbedder) else None
+        return {"embed_targets": TARGETS if router and router.remote else {},
+                "embed_target": router.target() if router else "local"}
+
     @app.get("/settings")
     def settings_page(request: Request):
         return render(request, "settings.html", cfg=chats.config(), params=PARAMS, error="",
-                      models=llm.models())
+                      models=llm.models(), **embed_ctx())
 
     @app.post("/settings")
     def settings_save(request: Request, base_prompt: str = Form(""), default_model: str = Form(""),
                       think: str = Form(""), temperature: str = Form(""), top_p: str = Form(""),
-                      num_ctx: str = Form(""), top_k: str = Form(""), cutoff: str = Form("")):
+                      num_ctx: str = Form(""), top_k: str = Form(""), cutoff: str = Form(""),
+                      embed_target: str = Form("")):
         try:
+            if embed_target and embed_target not in TARGETS:
+                raise ChatError("unknown embedding target")
             chats.save_config(base_prompt, default_model,
                               {"temperature": temperature, "top_p": top_p, "num_ctx": num_ctx,
                                "top_k": top_k, "cutoff": cutoff}, bool(think))
         except ChatError as e:
             return render(request, "settings.html", 400, cfg=chats.config(), params=PARAMS,
-                          error=str(e), models=llm.models())
+                          error=str(e), models=llm.models(), **embed_ctx())
+        if embed_target:
+            library.db.set_meta("embed_target", embed_target)
         return _redirect("/settings", ok="saved; applies to new chats")
 
     return app

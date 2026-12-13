@@ -178,3 +178,25 @@ def test_allowed_hosts_from_env(monkeypatch):
     assert load_settings().allowed_hosts == frozenset({"localhost", "127.0.0.1", "::1"})
     monkeypatch.setenv("ALLOWED_HOSTS", "*")
     assert load_settings().allowed_hosts == frozenset()  # explicit opt-out only
+
+
+def test_settings_embed_target(settings, library, llm):
+    from app.embed import RoutedEmbedder
+    from app.main import create_app
+    from fastapi.testclient import TestClient
+    from tests.test_embed import FakeOllama
+
+    client = TestClient(create_app(settings, library=library, llm=llm))
+    assert "embed_target" not in client.get("/settings").text  # no router: no choice offered
+
+    library.embedder = RoutedEmbedder(FakeOllama("server"), FakeOllama("pc"),
+                                      lambda: library.db.get_meta("embed_target") or "local")
+    assert '<select id="embed_target"' in client.get("/settings").text
+    base = {"base_prompt": "Be brief.", "default_model": "m"}
+    assert client.post("/settings", data={**base, "embed_target": "nope"}).status_code == 400
+    assert library.db.get_meta("embed_target") is None
+    assert "saved" in client.post("/settings", data={**base, "embed_target": "auto"}).text
+    assert library.embedder.target() == "auto"
+    assert '<option value="auto" selected>' in client.get("/settings").text
+    client.post("/settings", data=base)  # a form without the field keeps the choice
+    assert library.embedder.target() == "auto"

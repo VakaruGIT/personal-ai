@@ -1,6 +1,7 @@
-"""Embeddings via the local Ollama container, with the model chosen in EMBED_MODEL."""
+"""Embeddings via Ollama, with the model chosen in EMBED_MODEL."""
 
 import logging
+import time
 
 import httpx
 
@@ -43,7 +44,7 @@ class OllamaEmbedder:
             r = httpx.post(
                 f"{self.url}/api/embed",
                 json={"model": self.model, "input": inputs, "truncate": True},
-                timeout=300,
+                timeout=httpx.Timeout(300, connect=5),  # offline PC fails fast
             )
             if r.status_code == 501:
                 raise EmbedError(f"{self.model} can't create embeddings. Set EMBED_MODEL to an "
@@ -65,3 +66,59 @@ class OllamaEmbedder:
             return
         raise EmbedError(f"embedding model {self.model} is not installed in Ollama. "
                          f"Pull it: docker compose exec ollama ollama pull {self.model}")
+
+
+TARGETS = {
+    "local": "This server",
+    "remote": "Chat machine (CHAT_OLLAMA_URL)",
+    "auto": "Chat machine when reachable, else this server",
+}
+RETRY_REMOTE_AFTER = 60  # seconds to skip the chat machine after it failed (auto mode)
+
+
+class RoutedEmbedder:
+    """Embeds files on this server's Ollama or on the chat machine's, chosen in Settings.
+
+    Both run the same EMBED_MODEL, so their vectors are interchangeable. Search queries
+    always use this server: they are tiny and the library must work while the PC is off.
+    """
+
+    def __init__(self, local: OllamaEmbedder, remote: OllamaEmbedder | None, get_target):
+        self.local = local
+        self.remote = remote
+        self.get_target = get_target  # () -> "local" | "remote" | "auto"
+        self.doc_prefix = local.doc_prefix
+        self.batch_size = local.batch_size
+        self._remote_down_until = 0.0
+
+    def target(self) -> str:
+        t = self.get_target()
+        return t if self.remote is not None and t in TARGETS else "local"
+
+    def embed_documents(self, texts: list[str], progress=None) -> list[list[float]]:
+        out: list[list[float]] = []
+        for i in range(0, len(texts), self.batch_size):
+            batch = [self.doc_prefix + t for t in texts[i:i + self.batch_size]]
+            out.extend(self._embed_batch(batch))
+            if progress:
+                progress(len(out))
+        return out
+
+    def _embed_batch(self, batch: list[str]) -> list[list[float]]:
+        target = self.target()  # read per batch: a change in Settings applies mid-file
+        if target == "remote":
+            return self.remote._embed(batch)
+        if target == "auto" and time.monotonic() >= self._remote_down_until:
+            try:
+                return self.remote._embed(batch)
+            except EmbedError as e:
+                log.warning("chat machine embedding failed, using this server for %ds: %s",
+                            RETRY_REMOTE_AFTER, e)
+                self._remote_down_until = time.monotonic() + RETRY_REMOTE_AFTER
+        return self.local._embed(batch)
+
+    def embed_query(self, text: str) -> list[float]:
+        return self.local.embed_query(text)
+
+    def ensure_model(self) -> None:
+        self.local.ensure_model()
